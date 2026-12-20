@@ -114,6 +114,75 @@ EYE_LOCAL_AXES = {
              (-0.297441691160202, -0.02285139076411724, -0.9544664621353149)),
 }
 
+# Arm/thumb local axes from the same reference model.  The four long fingers
+# are intentionally left on the target's display-derived axes because the two
+# supplied references use different finger rolls.
+REFERENCE_LOCAL_AXES = {
+    '左肩': ((0.9686674475669861, -0.2479798048734665, 0.013762223534286022), (-0.01334275770932436, 0.003372152568772435, 0.9999053478240967)),
+    '左腕': ((0.7941191792488098, -0.607642650604248, 0.01204967312514782), (-0.00956721231341362, 0.00732550909742713, 0.9999274015426636)),
+    '左ひじ': ((0.7962391972541809, -0.6047093272209167, -0.018159763887524605), (0.014459740370512009, -0.010986033827066422, 0.9998350739479065)),
+    '左手首': ((0.7711225152015686, -0.6352131962776184, 0.04329310357570648), (-0.03341398760676384, 0.02752813883125782, 0.9990624785423279)),
+    '左手先': ((-0.06861615180969238, -0.03126109018921852, 0.9971532821655273), (0.7806169390678406, -0.6240760087966919, 0.034150853753089905)),
+    '左親指０': ((0.1585986316204071, -0.6832157969474792, -0.7127851843833923), (-0.8707247972488403, 0.24357496201992035, -0.4272114932537079)),
+    '左親指１': ((0.5602061748504639, -0.7351472973823547, -0.38174277544021606), (-0.8241901993751526, -0.5408176183700562, -0.16800808906555176)),
+    '左親指２': ((0.5656850337982178, -0.7071069478988647, -0.4242642819881439), (-0.8167450428009033, -0.5513782501220703, -0.17002855241298676)),
+    '左人指１': ((0.6413907408714294, -0.7664170861244202, -0.034969303756952286), (-0.022442717105150223, 0.02681746706366539, -0.9993883371353149)),
+    '左人指２': ((0.6555051207542419, -0.7545047402381897, -0.03218163549900055), (-0.021106161177158356, 0.024293778464198112, -0.9994820356369019)),
+    '左人指３': ((0.6332472562789917, -0.7739495635032654, 0.0), (0.0, 0.0, -1.0)),
+    '左中指１': ((0.6726266145706177, -0.7398647665977478, 0.01317713875323534), (0.008864063769578934, -0.009750145487487316, -0.9999131560325623)),
+    '左中指２': ((0.6542416214942932, -0.7562642097473145, -0.005691313650459051), (-0.003723554778844118, 0.004304205998778343, -0.9999837875366211)),
+    '左中指３': ((0.6332472562789917, -0.7739495635032654, 0.0), (0.0, 0.0, -1.0)),
+    '左薬指１': ((0.6633571982383728, -0.746023416519165, 0.05836334824562073), (0.03878185898065567, -0.04361477121710777, -0.9982954263687134)),
+    '左薬指２': ((0.6414148211479187, -0.7670607566833496, 0.014307310804724693), (0.009177863597869873, -0.010975700803101063, -0.9998976588249207)),
+    '左薬指３': ((0.6982917189598083, -0.7158132791519165, 0.0), (0.0, 0.0, -1.0)),
+    '左小指１': ((0.640095055103302, -0.7603126168251038, 0.11046770215034485), (0.07114525139331818, -0.08450719714164734, -0.9938796758651733)),
+    '左小指２': ((0.69652259349823, -0.7130493521690369, 0.08010533452033997), (0.055975064635276794, -0.057303208857774734, -0.9967864751815796)),
+    '左小指３': ((0.6982917189598083, -0.7158132791519165, 0.0), (0.0, 0.0, -1.0)),
+    '右肩': ((-0.9686674475669861, -0.24797965586185455, 0.013762220740318298), (0.013332359492778778, 0.00341275823302567, 0.9999052882194519)),
+    '右腕': ((-0.7941191792488098, -0.6076425909996033, 0.012049672193825245), (0.009570947848260403, 0.0073206257075071335, 0.9999274015426636)),
+    '右ひじ': ((-0.7962391376495361, -0.6047093868255615, -0.0181597713381052), (-0.014462211169302464, -0.010982791893184185, 0.9998350739479065)),
+    '右手首': ((-0.7711226344108582, -0.6352129578590393, 0.04329310730099678), (0.033415358513593674, 0.027526484802365303, 0.9990624785423279)),
+    '右手先': ((-0.06861591339111328, 0.031261030584573746, -0.9971532225608826), (-0.78061842918396, -0.6240742802619934, 0.0341508612036705)),
+    '右親指０': ((-0.15859998762607574, -0.6832188367843628, -0.7127819061279297), (0.8707271218299866, 0.24356834590435028, -0.42721033096313477)),
+    '右親指１': ((-0.5602067112922668, -0.735148012638092, -0.381740540266037), (0.824190080165863, -0.5408178567886353, -0.16800843179225922)),
+    '右親指２': ((-0.5656850337982178, -0.7071069478988647, -0.4242642819881439), (0.8167450428009033, -0.5513782501220703, -0.17002855241298676)),
+    '右人指１': ((-0.6413907408714294, -0.7664170861244202, -0.034969303756952286), (0.022442717105150223, 0.02681746706366539, -0.9993883371353149)),
+    '右人指２': ((-0.6555051207542419, -0.7545047402381897, -0.03218163549900055), (0.021106159314513206, 0.024293778464198112, -0.9994820356369019)),
+    '右人指３': ((-0.6332472562789917, -0.7739495635032654, 0.0), (-0.0, 0.0, -1.0)),
+    '右中指１': ((-0.6726266145706177, -0.7398647665977478, 0.01317713875323534), (-0.008864063769578934, -0.009750145487487316, -0.9999131560325623)),
+    '右中指２': ((-0.6542416214942932, -0.7562642097473145, -0.005691313650459051), (0.003723554778844118, 0.004304205998778343, -0.9999837875366211)),
+    '右中指３': ((-0.6332472562789917, -0.7739495635032654, 0.0), (-0.0, 0.0, -1.0)),
+    '右薬指１': ((-0.6633571982383728, -0.746023416519165, 0.05836334824562073), (-0.03878185898065567, -0.04361477121710777, -0.9982954263687134)),
+    '右薬指２': ((-0.6414148211479187, -0.7670607566833496, 0.014307310804724693), (-0.009177863597869873, -0.010975700803101063, -0.9998976588249207)),
+    '右薬指３': ((-0.6982917189598083, -0.7158132791519165, 0.0), (-0.0, 0.0, -1.0)),
+    '右小指１': ((-0.640095055103302, -0.7603126168251038, 0.11046770215034485), (-0.07114525139331818, -0.08450719714164734, -0.9938796758651733)),
+    '右小指２': ((-0.69652259349823, -0.7130493521690369, 0.08010533452033997), (-0.055975064635276794, -0.057303208857774734, -0.9967864751815796)),
+    '右小指３': ((-0.6982917189598083, -0.7158132791519165, 0.0), (-0.0, 0.0, -1.0)),
+}
+
+
+# Parameterised arm-weight distribution taken from the supplied reference
+# model.  Upper-arm rows are t = (i+0.5)/6; forearm rows are t = 1+(i+0.5)/6,
+# where t runs from shoulder to elbow to wrist.  Blending the rows gives the
+# same smooth twist spread as the reference model and keeps layered sleeves
+# (body, inner shirt, jacket) deforming together.
+ARM_PROFILE_UPPER = (
+    {"腕": .99, "腕捩1": .01},
+    {"腕": .45, "腕捩1": .55},
+    {"腕捩1": .57, "腕捩2": .43},
+    {"腕捩1": .02, "腕捩2": .71, "腕捩3": .27},
+    {"腕捩": .09, "腕捩2": .15, "腕捩3": .76},
+    {"腕捩": .73, "腕捩3": .12, "ひじ": .15},
+)
+ARM_PROFILE_FORE = (
+    {"ひじ": .82, "手捩": .17, "手捩1": .01},
+    {"ひじ": .31, "手捩1": .69},
+    {"手捩1": .63, "手捩2": .37},
+    {"手捩2": .69, "手捩3": .30},
+    {"手捩": .06, "手捩2": .09, "手捩3": .85},
+    {"ひじ": .10, "手捩": .30, "手捩3": .09, "手首": .51},
+)
+
 
 @dataclass
 class BoneSpec:
@@ -133,6 +202,7 @@ class BoneSpec:
     # Blender/MMD Tools falls back to a display-connection-derived roll.
     local_axis_x: tuple | None = None
     local_axis_z: tuple | None = None
+    fixed_axis: tuple | None = None
 
 
 def _rotate_z(v, angle):
@@ -150,6 +220,13 @@ def _sub(a, b):
 
 def _mul(a, s):
     return (a[0] * s, a[1] * s, a[2] * s)
+
+
+def _normalize(a):
+    length = math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2])
+    if length < 1e-12:
+        return (0.0, 0.0, 0.0)
+    return (a[0] / length, a[1] / length, a[2] / length)
 
 
 def _lerp(a, b, t):
@@ -174,10 +251,13 @@ class RigBuilder:
         self._apply_apose()
         self._build_keep_set()
         self._build_specs()
+        self._apply_reference_local_axes()
         self._build_bones()
         self._build_source_maps()
         self._build_weight_map()
+        self.arm_profile_data = []
         self._prune_unused()
+        self._build_arm_profile_data()
         self._set_display_connections()
 
     # ------------------------------------------------------------------
@@ -301,6 +381,18 @@ class RigBuilder:
             raise ValueError(f"duplicate bone spec: {name}")
         self.spec_by_name[name] = BoneSpec(name, parent, tuple(pos), source=source, **kwargs)
 
+    def _apply_reference_local_axes(self):
+        for name, (axis_x, axis_z) in REFERENCE_LOCAL_AXES.items():
+            # The primary reference animates the thumb with explicit axes but
+            # leaves the four long fingers on their display-derived axes.  Do
+            # not import another model's finger rolls for those bones.
+            if any(k in name for k in ("人指", "中指", "薬指", "小指")):
+                continue
+            spec = self.spec_by_name.get(name)
+            if spec is not None:
+                spec.local_axis_x = axis_x
+                spec.local_axis_z = axis_z
+
     def _build_specs(self):
         self.spec_by_name: dict[str, BoneSpec] = {}
         S = self.scale
@@ -356,14 +448,18 @@ class RigBuilder:
             self._add(f"{prefix}肩C", f"{prefix}肩", tuple(x * S for x in arm),
                       additional_rotate=(f"{prefix}肩P", -1.0))
             self._add(f"{prefix}腕", f"{prefix}肩C", tuple(x * S for x in arm), source=f"cf_j_arm00_{side}")
-            self._add(f"{prefix}腕捩", f"{prefix}腕", tuple(x * S for x in _lerp(arm, elbow, 0.52)))
-            for i, (fraction, factor) in enumerate(((0.18, 0.25), (0.35, 0.50), (0.72, 0.75)), 1):
+            arm_twist_axis = _normalize(_sub(elbow, arm))
+            hand_twist_axis = _normalize(_sub(wrist, elbow))
+            self._add(f"{prefix}腕捩", f"{prefix}腕", tuple(x * S for x in _lerp(arm, elbow, 0.52)),
+                      fixed_axis=arm_twist_axis)
+            for i, (fraction, factor) in enumerate(((0.326, 0.25), (0.532, 0.50), (0.738, 0.75)), 1):
                 self._add(f"{prefix}腕捩{i}", f"{prefix}腕",
                           tuple(x * S for x in _lerp(arm, elbow, fraction)),
                           additional_rotate=(f"{prefix}腕捩", factor))
             self._add(f"{prefix}ひじ", f"{prefix}腕捩", tuple(x * S for x in elbow), source=f"cf_j_forearm01_{side}")
-            self._add(f"{prefix}手捩", f"{prefix}ひじ", tuple(x * S for x in _lerp(elbow, wrist, 0.50)))
-            for i, (fraction, factor) in enumerate(((0.18, 0.25), (0.35, 0.50), (0.72, 0.75)), 1):
+            self._add(f"{prefix}手捩", f"{prefix}ひじ", tuple(x * S for x in _lerp(elbow, wrist, 0.50)),
+                      fixed_axis=hand_twist_axis)
+            for i, (fraction, factor) in enumerate(((0.328, 0.25), (0.537, 0.50), (0.745, 0.75)), 1):
                 self._add(f"{prefix}手捩{i}", f"{prefix}ひじ",
                           tuple(x * S for x in _lerp(elbow, wrist, fraction)),
                           additional_rotate=(f"{prefix}手捩", factor))
@@ -446,6 +542,8 @@ class RigBuilder:
             if spec.local_axis_x is not None and spec.local_axis_z is not None:
                 b.local_axis_x = spec.local_axis_x
                 b.local_axis_z = spec.local_axis_z
+            if spec.fixed_axis is not None:
+                b.axis = spec.fixed_axis
             if spec.additional_rotate is not None:
                 target, factor = spec.additional_rotate
                 b.has_additional_rotate = True
@@ -490,11 +588,12 @@ class RigBuilder:
         """Move arm/forearm skin weights onto the standard twist helpers.
 
         KKBP stores the arm skin on cf_s_arm01..03 / cf_s_forearm01..02.  MMD's
-        standard rig instead puts that weight on 腕捩1/2/3 and 手捩1/2/3, whose
-        rotations are partial copies (append rotation) of 腕捩 / 手捩.  Keeping
-        the weights on the KKBP skin bones while only renaming the helpers would
-        leave the helpers inert, so remap them here.  A little weight stays on
-        the main limb bones to keep the shoulder/elbow transitions stable.
+        standard rig puts that weight on 腕捩1/2/3 and 手捩1/2/3, whose rotations
+        are partial copies (append rotation) of 腕捩 / 手捩.  The source rings
+        are remapped to those helpers here; final_vertex then replaces the arm
+        portion with the parameterised reference distribution so master and
+        helper weights are spread along the limb instead of collapsing at the
+        sleeve seam.
         """
         self.weight_map: dict[str, list[tuple[int, float]]] = {}
 
@@ -657,6 +756,71 @@ class RigBuilder:
                     continue
             b.display_connection = (0.0, 0.25, 0.0)
 
+    def _build_arm_profile_data(self):
+        self.arm_profile_data = []
+        for prefix in ("左", "右"):
+            names = [prefix + x for x in (
+                "腕", "腕捩", "腕捩1", "腕捩2", "腕捩3", "ひじ",
+                "手捩", "手捩1", "手捩2", "手捩3", "手首")]
+            chain = {self.final_index[n] for n in names if n in self.final_index}
+            arm = self.bones[self.final_index[prefix + "腕"]].position
+            elbow = self.bones[self.final_index[prefix + "ひじ"]].position
+            wrist = self.bones[self.final_index[prefix + "手首"]].position
+            self.arm_profile_data.append((prefix, chain, arm, elbow, wrist))
+
+    @staticmethod
+    def _arm_profile_at(t, prefix):
+        if t <= 1.0:
+            u = max(0.0, min(1.0, t)) * 6.0 - 0.5
+            i = max(0, min(4, int(u)))
+            f = max(0.0, min(1.0, u - i))
+            a, c = ARM_PROFILE_UPPER[i], ARM_PROFILE_UPPER[i + 1]
+        else:
+            u = max(0.0, min(1.0, t - 1.0)) * 6.0 - 0.5
+            i = max(0, min(4, int(u)))
+            f = max(0.0, min(1.0, u - i))
+            a, c = ARM_PROFILE_FORE[i], ARM_PROFILE_FORE[i + 1]
+        return {prefix + k: a.get(k, 0.0) * (1.0 - f) + c.get(k, 0.0) * f
+                for k in set(a) | set(c)}
+
+    @staticmethod
+    def _project_segment(p, a, c):
+        v = (c[0] - a[0], c[1] - a[1], c[2] - a[2])
+        w = (p[0] - a[0], p[1] - a[1], p[2] - a[2])
+        length_sq = v[0] * v[0] + v[1] * v[1] + v[2] * v[2]
+        t = 0.0
+        if length_sq > 1e-12:
+            t = max(0.0, min(1.0, (w[0] * v[0] + w[1] * v[1] + w[2] * v[2]) / length_sq))
+        q = (a[0] + v[0] * t, a[1] + v[1] * t, a[2] + v[2] * t)
+        d = (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2
+        return t, d
+
+    def _apply_arm_profile(self, co, top, wrist_source=None):
+        for prefix, chain, arm, elbow, wrist in self.arm_profile_data:
+            chain_total = sum(w for bi, w in top if bi in chain)
+            if chain_total < 0.5:
+                continue
+            t1, d1 = self._project_segment(co, arm, elbow)
+            t2, d2 = self._project_segment(co, elbow, wrist)
+            t = t1 if d1 <= d2 else 1.0 + t2
+            # Hand vertices are left on 手首.  KKBP's cf_s_wrist skin is the
+            # cuff/wrist band that belongs on the reference's last arm row,
+            # where the forearm twist, elbow, helper and hand share it.
+            if t >= 1.99 and not (wrist_source and wrist_source.get(prefix, 0.0) > 0.01):
+                continue
+            profile = self._arm_profile_at(t, prefix)
+            rebuilt = {bi: w for bi, w in top if bi not in chain}
+            for name, factor in profile.items():
+                if factor <= 1e-8:
+                    continue
+                idx = self.final_index.get(name)
+                if idx is not None:
+                    rebuilt[idx] = rebuilt.get(idx, 0.0) + chain_total * factor
+            items = sorted(rebuilt.items(), key=lambda kv: -kv[1])[:4]
+            total = sum(w for _, w in items)
+            top = [(bi, w / total) for bi, w in items]
+        return top
+
     # ------------------------------------------------------------------
     # vertices / weights
     # ------------------------------------------------------------------
@@ -669,10 +833,13 @@ class RigBuilder:
         nv.additional_uvs = list(v.additional_uvs)
         nv.edge_scale = v.edge_scale
         pairs = defaultdict(float)
+        wrist_source = {"左": 0.0, "右": 0.0}
         for src_i, w in v.normalized():
             if w <= 1e-8:
                 continue
             name = self.source_bones[src_i].name
+            if name in ("cf_s_wrist_L", "cf_s_wrist_R"):
+                wrist_source["左" if name.endswith("L") else "右"] += w
             mapped = self.weight_map.get(name)
             if mapped is None:
                 target = self.weight_target.get(name, self.final_index["全ての親"])
@@ -689,6 +856,7 @@ class RigBuilder:
         top = [(b, w / total) for b, w in top if w / total > 1e-5]
         total = sum(w for _, w in top)
         top = [(b, w / total) for b, w in top]
+        top = self._apply_arm_profile(nv.co, top, wrist_source)
         nv.bones = [top[0][0], 0, 0, 0]
         nv.weights = [1.0, 0.0, 0.0, 0.0]
         if len(top) == 1:
