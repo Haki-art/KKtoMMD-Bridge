@@ -1,0 +1,721 @@
+"""Build an MMD-standard rig from a KKBP PMX intermediate."""
+from __future__ import annotations
+
+import copy
+import math
+from collections import defaultdict
+from dataclasses import dataclass, field
+
+from . import pmx
+from .display_ref import REFERENCE_DISPLAY, REFERENCE_HEAD_Y
+
+# ---------------------------------------------------------------------------
+# Source -> MMD bone names
+# ---------------------------------------------------------------------------
+
+SOURCE_TO_STANDARD: dict[str, str] = {
+    "cf_j_spine01": "上半身",
+    # Reference MMD models use 上半身 -> 上半身2 without an intermediate
+    # 上半身1; fold the middle spine into 上半身.
+    "cf_j_spine02": "上半身",
+    "cf_j_spine03": "上半身2",
+    "cf_j_hips": "下半身",
+    "cf_j_neck": "首",
+    "cf_j_head": "頭",
+    # MMD's 左目/右目 are eyeball bones.  The reference model weights only the
+    # iris/pupil shell (its 「眼睛」 material) to them; the eye-white, lids,
+    # lashes and face skin stay on the head.  KKBP keeps those parts on
+    # cf_J_Eye_rz_* and only the iris on cf_J_hitomi_tx_*.  Mapping Eye_rz to
+    # 左目/右目 would make the whole eye rotate with the eye bone.
+    "cf_J_hitomi_tx_L": "左目",
+    "cf_J_hitomi_tx_R": "右目",
+    "cf_J_Chin_Base": "あご",
+    "cf_j_tang_01": "舌１",
+    "cf_j_tang_02": "舌２",
+    "cf_j_tang_03": "舌３",
+}
+
+FINGER_BASE = {
+    "thumb": ("親指", "０"),
+    "index": ("人指", "１"),
+    "middle": ("中指", "１"),
+    "ring": ("薬指", "１"),
+    "little": ("小指", "１"),
+}
+DIGIT = "０１２３"
+
+# source side, standard side prefix, sign of X for the A-pose rotation
+SIDES = {"L": ("左", -1.0), "R": ("右", 1.0)}
+
+
+def _finger_names(prefix: str, kind: str) -> list[str]:
+    jp, start = FINGER_BASE[kind]
+    n = int(start)
+    return [f"{prefix}{jp}{DIGIT[n + i]}" for i in range(3)]
+
+
+for _side, (_prefix, _sign) in SIDES.items():
+    SOURCE_TO_STANDARD.update({
+        f"cf_j_shoulder_{_side}": f"{_prefix}肩",
+        f"cf_j_arm00_{_side}": f"{_prefix}腕",
+        f"cf_j_forearm01_{_side}": f"{_prefix}ひじ",
+        f"cf_j_hand_{_side}": f"{_prefix}手首",
+        f"cf_j_thigh00_{_side}": f"{_prefix}足",
+        f"cf_j_leg01_{_side}": f"{_prefix}ひざ",
+        f"cf_j_leg03_{_side}": f"{_prefix}足首",
+        # Reference MMD foot has 足首 -> つま先 directly; the KKBP foot-base
+        # joint's weights follow 足首.
+        f"cf_j_foot_{_side}": f"{_prefix}足首",
+        f"cf_j_toes_{_side}": f"{_prefix}つま先",
+    })
+    for _kind in FINGER_BASE:
+        _names = _finger_names(_prefix, _kind)
+        for _i in range(3):
+            SOURCE_TO_STANDARD[f"cf_j_{_kind}{_i + 1:02d}_{_side}"] = _names[_i]
+
+# Source bones intentionally removed from the final hierarchy.  Their weighted
+# skin descendants are re-parented to the nearest standard ancestor.
+DROP_SOURCE = {
+    "BodyTop", "p_cf_body_bone", "cf_t_root", "cf_j_root", "cf_n_height",
+    "cf_j_waist01", "cf_j_waist02",
+}
+
+# VMDs produced for TDA-style models often contain tracks for these helper
+# bones.  They are part of the MMD standard and are cheap to provide.
+REQUIRED_VMD_BONES = {
+    "全ての親", "センター", "グルーブ", "腰", "上半身", "上半身2", "首", "頭",
+    "両目", "左目", "右目", "下半身",
+    "左肩P", "左肩", "左肩C", "左腕", "左腕捩", "左腕捩1", "左腕捩2", "左腕捩3",
+    "左ひじ", "左手捩", "左手捩1", "左手捩2", "左手捩3", "左手首", "左手先",
+    "右肩P", "右肩", "右肩C", "右腕", "右腕捩", "右腕捩1", "右腕捩2", "右腕捩3",
+    "右ひじ", "右手捩", "右手捩1", "右手捩2", "右手捩3", "右手首", "右手先",
+    "左足", "左ひざ", "左足首", "左つま先",
+    "右足", "右ひざ", "右足首", "右つま先",
+    "左足IK親", "左足ＩＫ", "左つま先ＩＫ", "右足IK親", "右足ＩＫ", "右つま先ＩＫ",
+    "腰キャンセル左", "腰キャンセル右",
+}
+for _side, (_prefix, _sign) in SIDES.items():
+    for _kind in FINGER_BASE:
+        REQUIRED_VMD_BONES.update(_finger_names(_prefix, _kind)[:3])
+
+# The MMD floor is 200 iterations for a two-bone leg IK in current models.
+KNEE_MIN = (-2.967, 0.0, 0.0)
+KNEE_MAX = (-0.009, 0.0, 0.0)
+
+# PMX local axes are part of the standard rig's rotation behaviour.  The
+# reference's eye bones use these axes so that the usual eye Y/Z rotations
+# look left/right instead of rolling the iris.  Blender's MMD Tools also
+# imports these as bone roll.  Keep the reference values verbatim.
+EYE_LOCAL_AXES = {
+    "両目": ((1.0, 0.0, 0.0), (0.0, 0.0, -1.0)),
+    "左目": ((0.9546290040016174, -0.008128216490149498, 0.29768693447113037),
+             (0.297441691160202, -0.02285139076411724, -0.9544664621353149)),
+    "右目": ((0.9546290040016174, 0.008128216490149498, -0.29768693447113037),
+             (-0.297441691160202, -0.02285139076411724, -0.9544664621353149)),
+}
+
+
+@dataclass
+class BoneSpec:
+    name: str
+    parent: str | None
+    position: tuple
+    source: str | None = None
+    is_ik: bool = False
+    ik_target: str | None = None
+    ik_loop: int = 40
+    ik_angle: float = 2.0
+    ik_links: list[tuple[str, tuple | None, tuple | None]] = field(default_factory=list)
+    # (target bone name, factor) for PMX append rotation, e.g. the standard
+    # 腕捩1/2/3 helpers following 腕捩.
+    additional_rotate: tuple[str, float] | None = None
+    # PMX local axes.  MMD's local rotations use these axes; without them
+    # Blender/MMD Tools falls back to a display-connection-derived roll.
+    local_axis_x: tuple | None = None
+    local_axis_z: tuple | None = None
+
+
+def _rotate_z(v, angle):
+    c, s = math.cos(angle), math.sin(angle)
+    return (v[0] * c - v[1] * s, v[0] * s + v[1] * c, v[2])
+
+
+def _add(a, b):
+    return (a[0] + b[0], a[1] + b[1], a[2] + b[2])
+
+
+def _sub(a, b):
+    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
+
+
+def _mul(a, s):
+    return (a[0] * s, a[1] * s, a[2] * s)
+
+
+def _lerp(a, b, t):
+    return (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t)
+
+
+class RigBuilder:
+    """Transform the T-pose KKBP rig and PMX vertices into an MMD A-pose rig."""
+
+    def __init__(self, base: pmx.Model, outfit: pmx.Model | None, angle: float = 37.5, scale: float = 12.5):
+        self.base = base
+        self.outfit = outfit
+        self.models = [base] + ([outfit] if outfit is not None else [])
+        self.angle = math.radians(float(angle))
+        self.scale = float(scale)
+        if self.angle < 0 or self.angle > math.radians(75):
+            raise ValueError("A-pose angle must be between 0 and 75 degrees")
+        self.by_name = {b.name: i for i, b in enumerate(base.bones)}
+        self.source_bones = base.bones
+        self._build_children()
+        self._build_arm_chains()
+        self._apply_apose()
+        self._build_keep_set()
+        self._build_specs()
+        self._build_bones()
+        self._build_source_maps()
+        self._build_weight_map()
+        self._prune_unused()
+        self._set_display_connections()
+
+    # ------------------------------------------------------------------
+    # source hierarchy / A-pose
+    # ------------------------------------------------------------------
+    def _build_children(self):
+        self.children = [[] for _ in self.source_bones]
+        for i, b in enumerate(self.source_bones):
+            if 0 <= b.parent < len(self.source_bones):
+                self.children[b.parent].append(i)
+
+    def _descendants(self, root_i: int):
+        out = {root_i}
+        stack = [root_i]
+        while stack:
+            i = stack.pop()
+            for c in self.children[i]:
+                if c not in out:
+                    out.add(c)
+                    stack.append(c)
+        return out
+
+    def _build_arm_chains(self):
+        self.arm_chains = {}
+        self.arm_info = {}
+        for side, (prefix, sign) in SIDES.items():
+            root = self.by_name[f"cf_j_arm00_{side}"]
+            chain = self._descendants(root)
+            self.arm_chains[side] = chain
+            self.arm_info[side] = {
+                "root": root,
+                "pivot": tuple(self.source_bones[root].position),
+                "angle": self.angle * sign,
+                "prefix": prefix,
+            }
+
+    def arm_weight(self, pairs, side):
+        chain = self.arm_chains[side]
+        return sum(w for b, w in pairs if b in chain)
+
+    def apply_offset(self, pairs, vector):
+        """Transform an offset (e.g. morph delta) by the arm A-pose rotations."""
+        out = (0.0, 0.0, 0.0)
+        remaining = 1.0
+        for side, info in self.arm_info.items():
+            w = self.arm_weight(pairs, side)
+            if w > 1e-8:
+                rotated = _rotate_z(vector, info["angle"])
+                out = _add(out, _mul(rotated, w))
+                remaining -= w
+        out = _add(out, _mul(vector, max(0.0, remaining)))
+        return out
+
+    def _apply_apose(self):
+        # 1) Move arm-chain vertices.  A vertex influenced by both the shoulder
+        # and upper arm gets a proportional blend, avoiding a hard seam.
+        for model in self.models:
+            for v in model.vertices:
+                pairs = v.normalized()
+                p = tuple(v.co)
+                n = tuple(v.normal)
+                p2 = (0.0, 0.0, 0.0)
+                n2 = (0.0, 0.0, 0.0)
+                remaining = 1.0
+                for side, info in self.arm_info.items():
+                    w = self.arm_weight(pairs, side)
+                    if w <= 1e-8:
+                        continue
+                    pivot = info["pivot"]
+                    rp = _add(_rotate_z(_sub(p, pivot), info["angle"]), pivot)
+                    rn = _rotate_z(n, info["angle"])
+                    p2 = _add(p2, _mul(rp, w))
+                    n2 = _add(n2, _mul(rn, w))
+                    remaining -= w
+                if remaining > 1e-8:
+                    p2 = _add(p2, _mul(p, remaining))
+                    n2 = _add(n2, _mul(n, remaining))
+                if abs(1.0 - remaining) > 1e-8:
+                    v.co = p2
+                    length = math.sqrt(sum(x * x for x in n2))
+                    v.normal = tuple(x / length for x in n2) if length > 1e-12 else n
+        # 2) Move all arm-chain joints/skin bones by the same rigid rotation.
+        self.posed_positions = {}
+        for name, i in self.by_name.items():
+            pos = tuple(self.source_bones[i].position)
+            for side, info in self.arm_info.items():
+                if i in self.arm_chains[side]:
+                    pos = _add(_rotate_z(_sub(pos, info["pivot"]), info["angle"]), info["pivot"])
+                    break
+            self.posed_positions[name] = pos
+
+    def pos(self, source_name):
+        return self.posed_positions[source_name]
+
+    # ------------------------------------------------------------------
+    # kept bones and standard specs
+    # ------------------------------------------------------------------
+    def _build_keep_set(self):
+        weighted = set()
+        for model in self.models:
+            for v in model.vertices:
+                for bi, _ in v.normalized():
+                    weighted.add(self.source_bones[bi].name)
+        keep = set(weighted)
+        for name in list(weighted):
+            i = self.by_name[name]
+            seen = set()
+            while 0 <= self.source_bones[i].parent < len(self.source_bones):
+                p = self.source_bones[i].parent
+                if p in seen or p == i:
+                    break
+                seen.add(p)
+                i = p
+                keep.add(self.source_bones[i].name)
+        keep |= set(SOURCE_TO_STANDARD)
+        self.weighted_source = weighted
+        self.keep_source = keep
+
+    def _add(self, name, parent, pos, source=None, **kwargs):
+        if name in self.spec_by_name:
+            raise ValueError(f"duplicate bone spec: {name}")
+        self.spec_by_name[name] = BoneSpec(name, parent, tuple(pos), source=source, **kwargs)
+
+    def _build_specs(self):
+        self.spec_by_name: dict[str, BoneSpec] = {}
+        S = self.scale
+        pos = lambda n: tuple(x * S for x in self.pos(n))
+        hips = self.pos("cf_j_hips")
+        spine1 = self.pos("cf_j_spine01")
+        spine2 = self.pos("cf_j_spine02")
+        spine3 = self.pos("cf_j_spine03")
+        center_y = hips[1] * 0.70
+
+        self._add("全ての親", None, (0, 0, 0))
+        self._add("センター", "全ての親", (0, center_y * S, 0))
+        self._add("グルーブ", "センター", (0, center_y * 1.03 * S, 0))
+        self._add("腰", "グルーブ", (hips[0] * S, hips[1] * S, hips[2] * S))
+        # The KK waist weights live on the skin descendants of cf_j_hips and
+        # the dropped waist01/02 joints.  Keeping those under 下半身 makes VMD
+        # lower-body motion deform the pelvis and legs consistently.
+        self._add("下半身", "腰", pos("cf_j_hips"), source="cf_j_hips")
+        self._add("上半身", "腰", pos("cf_j_spine01"), source="cf_j_spine01")
+        self._add("上半身2", "上半身", pos("cf_j_spine03"), source="cf_j_spine03")
+        self._add("首", "上半身2", pos("cf_j_neck"), source="cf_j_neck")
+        self._add("頭", "首", pos("cf_j_head"), source="cf_j_head")
+
+        eye_l = self.pos("cf_J_hitomi_tx_L")
+        eye_r = self.pos("cf_J_hitomi_tx_R")
+        self._add("両目", "頭", ((eye_l[0] + eye_r[0]) * .5 * S, (eye_l[1] + eye_r[1]) * .5 * S, (eye_l[2] + eye_r[2]) * .5 * S),
+                  local_axis_x=EYE_LOCAL_AXES["両目"][0], local_axis_z=EYE_LOCAL_AXES["両目"][1])
+        self._add("左目", "頭", pos("cf_J_hitomi_tx_L"), source="cf_J_hitomi_tx_L",
+                  additional_rotate=("両目", 1.0),
+                  local_axis_x=EYE_LOCAL_AXES["左目"][0], local_axis_z=EYE_LOCAL_AXES["左目"][1])
+        self._add("右目", "頭", pos("cf_J_hitomi_tx_R"), source="cf_J_hitomi_tx_R",
+                  additional_rotate=("両目", 1.0),
+                  local_axis_x=EYE_LOCAL_AXES["右目"][0], local_axis_z=EYE_LOCAL_AXES["右目"][1])
+        self._add("あご", "頭", pos("cf_J_Chin_Base"), source="cf_J_Chin_Base")
+        self._add("舌１", "あご", pos("cf_j_tang_01"), source="cf_j_tang_01")
+        self._add("舌２", "舌１", pos("cf_j_tang_02"), source="cf_j_tang_02")
+        self._add("舌３", "舌２", pos("cf_j_tang_03"), source="cf_j_tang_03")
+
+        for side, (prefix, sign) in SIDES.items():
+            shoulder = self.pos(f"cf_j_shoulder_{side}")
+            arm = self.pos(f"cf_j_arm00_{side}")
+            elbow = self.pos(f"cf_j_forearm01_{side}")
+            wrist = self.pos(f"cf_j_hand_{side}")
+            # Arm chain: shoulderP -> shoulder -> shoulderC -> arm -> twist ->
+            # elbow -> wrist twist -> wrist.  The helper names are the ones
+            # present in normal TDA-style VMDs.
+            self._add(f"{prefix}肩P", "上半身2", tuple(x * S for x in shoulder))
+            self._add(f"{prefix}肩", f"{prefix}肩P", tuple(x * S for x in shoulder), source=f"cf_j_shoulder_{side}")
+            # ShoulderC is at the arm joint and cancels shoulderP again, which
+            # is the standard TDA/MMD arrangement.  Without the append rotation
+            # VMD tracks for 肩P move the arm twice (in motion data and in the
+            # model) and are visibly wrong on many dances.
+            self._add(f"{prefix}肩C", f"{prefix}肩", tuple(x * S for x in arm),
+                      additional_rotate=(f"{prefix}肩P", -1.0))
+            self._add(f"{prefix}腕", f"{prefix}肩C", tuple(x * S for x in arm), source=f"cf_j_arm00_{side}")
+            self._add(f"{prefix}腕捩", f"{prefix}腕", tuple(x * S for x in _lerp(arm, elbow, 0.52)))
+            for i, (fraction, factor) in enumerate(((0.18, 0.25), (0.35, 0.50), (0.72, 0.75)), 1):
+                self._add(f"{prefix}腕捩{i}", f"{prefix}腕",
+                          tuple(x * S for x in _lerp(arm, elbow, fraction)),
+                          additional_rotate=(f"{prefix}腕捩", factor))
+            self._add(f"{prefix}ひじ", f"{prefix}腕捩", tuple(x * S for x in elbow), source=f"cf_j_forearm01_{side}")
+            self._add(f"{prefix}手捩", f"{prefix}ひじ", tuple(x * S for x in _lerp(elbow, wrist, 0.50)))
+            for i, (fraction, factor) in enumerate(((0.18, 0.25), (0.35, 0.50), (0.72, 0.75)), 1):
+                self._add(f"{prefix}手捩{i}", f"{prefix}ひじ",
+                          tuple(x * S for x in _lerp(elbow, wrist, fraction)),
+                          additional_rotate=(f"{prefix}手捩", factor))
+            self._add(f"{prefix}手首", f"{prefix}手捩", tuple(x * S for x in wrist), source=f"cf_j_hand_{side}")
+            # Reference models expose 左手先/右手先 as a short tip bone under
+            # the wrist; it is used by some VMDs and is the hand's display tip.
+            hand_tip = _lerp(wrist, self.pos(f"cf_j_middle01_{side}"), 0.60)
+            self._add(f"{prefix}手先", f"{prefix}手首", tuple(x * S for x in hand_tip))
+
+            for kind in FINGER_BASE:
+                names = _finger_names(prefix, kind)
+                chain = [self.pos(f"cf_j_{kind}{i + 1:02d}_{side}") for i in range(3)]
+                self._add(names[0], f"{prefix}手首", tuple(x * S for x in chain[0]),
+                          source=f"cf_j_{kind}01_{side}")
+                self._add(names[1], names[0], tuple(x * S for x in chain[1]),
+                          source=f"cf_j_{kind}02_{side}")
+                self._add(names[2], names[1], tuple(x * S for x in chain[2]),
+                          source=f"cf_j_{kind}03_{side}")
+
+            thigh = self.pos(f"cf_j_thigh00_{side}")
+            knee = self.pos(f"cf_j_leg01_{side}")
+            ankle = self.pos(f"cf_j_leg03_{side}")
+            toes = self.pos(f"cf_j_toes_{side}")
+            self._add(f"腰キャンセル{prefix}", "下半身", tuple(x * S for x in thigh))
+            self._add(f"{prefix}足", f"腰キャンセル{prefix}", tuple(x * S for x in thigh), source=f"cf_j_thigh00_{side}")
+            self._add(f"{prefix}ひざ", f"{prefix}足", tuple(x * S for x in knee), source=f"cf_j_leg01_{side}")
+            self._add(f"{prefix}足首", f"{prefix}ひざ", tuple(x * S for x in ankle), source=f"cf_j_leg03_{side}")
+            self._add(f"{prefix}つま先", f"{prefix}足首", tuple(x * S for x in toes), source=f"cf_j_toes_{side}")
+            self._add(f"{prefix}足IK親", "全ての親", (ankle[0] * S, 0.0, ankle[2] * S))
+            self._add(f"{prefix}足ＩＫ", f"{prefix}足IK親", tuple(x * S for x in ankle), is_ik=True,
+                      ik_target=f"{prefix}足首", ik_loop=200, ik_angle=2.0,
+                      ik_links=[(f"{prefix}ひざ", KNEE_MIN, KNEE_MAX), (f"{prefix}足", None, None)])
+            self._add(f"{prefix}つま先ＩＫ", f"{prefix}足ＩＫ", tuple(x * S for x in toes), is_ik=True,
+                      ik_target=f"{prefix}つま先", ik_loop=50, ik_angle=4.0,
+                      ik_links=[(f"{prefix}足首", None, None)])
+
+        # Deliberately no source extras.  This converter exposes only the MMD
+        # standard skeleton (plus its twist helpers); KKBP's cf_* skin,
+        # hair, skirt, bust and accessory bones are removed and their vertex
+        # weights are folded into the nearest standard ancestor in
+        # _build_source_maps().
+        self.extra_source_to_final = {}
+
+    # ------------------------------------------------------------------
+    # final bone ordering and source index maps
+    # ------------------------------------------------------------------
+    def _build_bones(self):
+        ordered = []
+        state = {}
+
+        def visit(name):
+            st = state.get(name, 0)
+            if st == 2:
+                return
+            if st == 1:
+                raise ValueError(f"cycle in bone hierarchy at {name}")
+            state[name] = 1
+            spec = self.spec_by_name[name]
+            if spec.parent is not None:
+                if spec.parent not in self.spec_by_name:
+                    raise ValueError(f"missing parent bone {spec.parent} for {name}")
+                visit(spec.parent)
+            state[name] = 2
+            ordered.append(name)
+
+        for name in self.spec_by_name:
+            visit(name)
+        self.ordered_names = ordered
+        self.final_index = {name: i for i, name in enumerate(ordered)}
+
+        self.bones = []
+        for name in ordered:
+            spec = self.spec_by_name[name]
+            b = pmx.Bone()
+            b.name = name
+            b.name_en = ""
+            b.position = spec.position
+            b.parent = -1 if spec.parent is None else self.final_index[spec.parent]
+            b.display_connection = (0.0, 0.0, 0.0)
+            if spec.local_axis_x is not None and spec.local_axis_z is not None:
+                b.local_axis_x = spec.local_axis_x
+                b.local_axis_z = spec.local_axis_z
+            if spec.additional_rotate is not None:
+                target, factor = spec.additional_rotate
+                b.has_additional_rotate = True
+                b.additional_transform = (self.final_index[target], factor)
+            if spec.is_ik:
+                b.is_ik = True
+                b.ik_target = self.final_index[spec.ik_target]
+                b.ik_loop = spec.ik_loop
+                b.ik_angle = spec.ik_angle
+                for target, lo, hi in spec.ik_links:
+                    link = pmx.IKLink(self.final_index[target])
+                    if lo is not None and hi is not None:
+                        link.minimum_angle = lo
+                        link.maximum_angle = hi
+                    b.ik_links.append(link)
+            self.bones.append(b)
+
+    def _build_source_maps(self):
+        own = {**SOURCE_TO_STANDARD, **self.extra_source_to_final}
+        self.source_to_final = {name: self.final_index[final] for name, final in own.items()}
+        # For every source bone, including dropped helper joints, find the
+        # nearest mapped ancestor.  Only such dropped bones can still carry
+        # weights (waist01/02 in particular), and this keeps their weights valid.
+        self.weight_target = {}
+        for b in self.source_bones:
+            if b.name in self.source_to_final:
+                self.weight_target[b.name] = self.source_to_final[b.name]
+                continue
+            p = b.parent
+            target = self.final_index["全ての親"]
+            seen = 0
+            while 0 <= p < len(self.source_bones) and seen < len(self.source_bones):
+                pn = self.source_bones[p].name
+                if pn in self.source_to_final:
+                    target = self.source_to_final[pn]
+                    break
+                p = self.source_bones[p].parent
+                seen += 1
+            self.weight_target[b.name] = target
+
+    def _build_weight_map(self):
+        """Move arm/forearm skin weights onto the standard twist helpers.
+
+        KKBP stores the arm skin on cf_s_arm01..03 / cf_s_forearm01..02.  MMD's
+        standard rig instead puts that weight on 腕捩1/2/3 and 手捩1/2/3, whose
+        rotations are partial copies (append rotation) of 腕捩 / 手捩.  Keeping
+        the weights on the KKBP skin bones while only renaming the helpers would
+        leave the helpers inert, so remap them here.  A little weight stays on
+        the main limb bones to keep the shoulder/elbow transitions stable.
+        """
+        self.weight_map: dict[str, list[tuple[int, float]]] = {}
+
+        def add(src, targets):
+            if src not in self.by_name:
+                return
+            mapped = []
+            for name, factor in targets:
+                if name not in self.final_index:
+                    raise ValueError(f"missing twist helper bone: {name}")
+                mapped.append((self.final_index[name], factor))
+            total = sum(f for _, f in mapped)
+            self.weight_map[src] = [(i, f / total) for i, f in mapped]
+
+        for side, (prefix, _sign) in SIDES.items():
+            add(f"cf_s_arm01_{side}", [(f"{prefix}腕", 0.65), (f"{prefix}腕捩1", 0.35)])
+            add(f"cf_s_arm02_{side}", [(f"{prefix}腕", 0.35), (f"{prefix}腕捩2", 0.65)])
+            add(f"cf_s_arm03_{side}", [(f"{prefix}腕", 0.10), (f"{prefix}腕捩3", 0.90)])
+            add(f"cf_s_forearm01_{side}", [(f"{prefix}ひじ", 0.65), (f"{prefix}手捩1", 0.20),
+                                              (f"{prefix}手捩2", 0.15)])
+            add(f"cf_s_forearm02_{side}", [(f"{prefix}ひじ", 0.05), (f"{prefix}手捩2", 0.15),
+                                              (f"{prefix}手捩3", 0.80)])
+            # The KKBP wrist skin normally hangs off the forearm joint.  Moving
+            # it to the wrist bone makes it follow hand rotation like a normal
+            # MMD hand instead of leaving a seam at the cuff.
+            add(f"cf_s_wrist_{side}", [(f"{prefix}手首", 1.0)])
+
+    # ------------------------------------------------------------------
+    # cleanup / bone display
+    # ------------------------------------------------------------------
+    def _prune_unused(self):
+        """Drop every non-standard extra bone that has no actual vertex weight.
+
+        KKBP carries long cf_d_* -> cf_s_* skin chains around the true MMD
+        joints.  After the arm weights are moved to twist helpers many of those
+        skin bones become empty, and the source also contains helper chains
+        whose only purpose was authoring convenience.  Keep every standard /
+        control / IK / append bone, keep extras that really deform vertices,
+        and reparent weighted extras directly to their nearest surviving
+        ancestor.  This is safe because the removed bones are never animated
+        by VMD and carry no weights.
+        """
+        weighted: set[int] = set()
+        for model in self.models:
+            for v in model.vertices:
+                for bi, _ in self.final_vertex(v).normalized():
+                    weighted.add(bi)
+
+        old_bones = self.bones
+        # No source extras are generated anymore, so this is normally a no-op
+        # kept as a safety net for optional/duplicate bones.
+        extras_old = {self.final_index[n] for n in self.extra_source_to_final.values()
+                      if n in self.final_index}
+        removable = extras_old - weighted
+        keep = set(range(len(old_bones))) - removable
+
+        old_to_new: dict[int, int] = {}
+        new_bones: list[pmx.Bone] = []
+        origins: list[int] = []
+        for old_i, b in enumerate(old_bones):
+            if old_i not in keep:
+                continue
+            p = b.parent
+            while p >= 0 and p not in keep:
+                p = old_bones[p].parent
+            nb = copy.deepcopy(b)
+            nb.parent = old_to_new[p] if p >= 0 else -1
+            nb.display_connection = (0.0, 0.0, 0.0)
+            old_to_new[old_i] = len(new_bones)
+            new_bones.append(nb)
+            origins.append(old_i)
+
+        def nearest_kept(old_index: int) -> int:
+            p = old_index
+            while p >= 0 and p not in keep:
+                p = old_bones[p].parent
+            return old_to_new[p] if p >= 0 else 0
+
+        for new_i, old_i in enumerate(origins):
+            nb, ob = new_bones[new_i], old_bones[old_i]
+            if ob.additional_transform is not None:
+                nb.additional_transform = (nearest_kept(ob.additional_transform[0]),
+                                           ob.additional_transform[1])
+            if ob.is_ik:
+                nb.ik_target = nearest_kept(ob.ik_target)
+                for link in nb.ik_links:
+                    link.target = nearest_kept(link.target)
+            if isinstance(ob.display_connection, int):
+                nb.display_connection = (nearest_kept(ob.display_connection)
+                                         if ob.display_connection >= 0 else -1)
+
+        self.pruned_bone_count = len(old_bones) - len(new_bones)
+        self.bones = new_bones
+        self.ordered_names = [b.name for b in new_bones]
+        self.final_index = {b.name: i for i, b in enumerate(new_bones)}
+        self.source_to_final = {name: nearest_kept(i) for name, i in self.source_to_final.items()}
+        self.weight_target = {name: nearest_kept(i) for name, i in self.weight_target.items()}
+        self.weight_map = {
+            name: [(nearest_kept(i), factor) for i, factor in targets]
+            for name, targets in self.weight_map.items()
+        }
+
+    def _set_display_connections(self):
+        """Copy the display/tail setup of the supplied standard PMX model.
+
+        PMX stores a bone's drawn tip as ``displayConnection`` (a bone index or
+        an offset vector); MMD also derives the bone's local Y axis from it.
+        The reference model is a working MMD product, so its exact directions
+        are used here.  A handful of helper pivots intentionally use -1 (no
+        display) in that reference (肩P/肩C, 腕捩/手捩 and their helpers,
+        腰キャンセル, つま先); matching that is important for VMD rotation axes.
+        Only あご/舌 are missing from the reference, where a local fallback is
+        used.
+        """
+        children: dict[int, list[int]] = defaultdict(list)
+        for i, b in enumerate(self.bones):
+            if b.parent >= 0:
+                children[b.parent].append(i)
+
+        display_scale = (self.pos("cf_j_head")[1] * self.scale) / REFERENCE_HEAD_Y
+
+        def can_point_to(idx: int, target: int) -> bool:
+            if not (0 <= target < len(self.bones)) or target == idx:
+                return False
+            a, b = self.bones[idx].position, self.bones[target].position
+            return math.dist(a, b) > 1e-5
+
+        for b in self.bones:
+            idx = self.final_index[b.name]
+            info = REFERENCE_DISPLAY.get(b.name)
+            if info is not None:
+                kind = info[0]
+                if kind == "none":
+                    b.display_connection = -1
+                    continue
+                if kind == "bone":
+                    target = self.final_index.get(info[1])
+                    if target is not None and can_point_to(idx, target):
+                        b.display_connection = target
+                        continue
+                elif kind == "vec":
+                    nx, ny, nz, ref_len = info[1:]
+                    length = ref_len * display_scale
+                    b.display_connection = (nx * length, ny * length, nz * length)
+                    continue
+                # Unknown/missing target: fall through to the local fallback.
+
+            # Local fallback for bones absent from the reference (あご/舌).
+            nonzero_children = [c for c in children.get(idx, []) if can_point_to(idx, c)]
+            if nonzero_children:
+                b.display_connection = nonzero_children[0]
+                continue
+            if b.parent >= 0:
+                pb = self.bones[b.parent].position
+                d = (b.position[0] - pb[0], b.position[1] - pb[1], b.position[2] - pb[2])
+                length = math.sqrt(sum(x * x for x in d))
+                if length > 1e-6:
+                    L = max(0.08, min(length * 0.6, 1.5))
+                    b.display_connection = (d[0] / length * L, d[1] / length * L, d[2] / length * L)
+                    continue
+            b.display_connection = (0.0, 0.25, 0.0)
+
+    # ------------------------------------------------------------------
+    # vertices / weights
+    # ------------------------------------------------------------------
+    def final_vertex(self, v: pmx.Vertex) -> pmx.Vertex:
+        """Return a scaled, weight-remapped copy of an already A-posed vertex."""
+        nv = pmx.Vertex()
+        nv.co = tuple(x * self.scale for x in v.co)
+        nv.normal = tuple(v.normal)
+        nv.uv = tuple(v.uv)
+        nv.additional_uvs = list(v.additional_uvs)
+        nv.edge_scale = v.edge_scale
+        pairs = defaultdict(float)
+        for src_i, w in v.normalized():
+            if w <= 1e-8:
+                continue
+            name = self.source_bones[src_i].name
+            mapped = self.weight_map.get(name)
+            if mapped is None:
+                target = self.weight_target.get(name, self.final_index["全ての親"])
+                pairs[target] += w
+            else:
+                for target, factor in mapped:
+                    pairs[target] += w * factor
+        top = sorted(pairs.items(), key=lambda kv: -kv[1])[:4]
+        total = sum(w for _, w in top)
+        if not top or total <= 1e-9:
+            top = [(self.final_index["全ての親"], 1.0)]
+            total = 1.0
+        # Remove tiny influences and renormalize.
+        top = [(b, w / total) for b, w in top if w / total > 1e-5]
+        total = sum(w for _, w in top)
+        top = [(b, w / total) for b, w in top]
+        nv.bones = [top[0][0], 0, 0, 0]
+        nv.weights = [1.0, 0.0, 0.0, 0.0]
+        if len(top) == 1:
+            nv.weight_type = 0
+        elif len(top) == 2:
+            nv.weight_type = 1
+            nv.bones = [top[0][0], top[1][0], 0, 0]
+            nv.weights = [top[0][1], top[1][1], 0.0, 0.0]
+        else:
+            nv.weight_type = 2
+            nv.bones = [b for b, _ in top] + [0] * (4 - len(top))
+            nv.weights = [w for _, w in top] + [0.0] * (4 - len(top))
+        return nv
+
+    # ------------------------------------------------------------------
+    # validation helpers
+    # ------------------------------------------------------------------
+    def missing_required(self):
+        names = set(self.final_index)
+        return sorted(REQUIRED_VMD_BONES - names)
+
+    def summary(self):
+        return {
+            "a_pose_degrees": round(math.degrees(self.angle), 3),
+            "scale": self.scale,
+            "source_bones": len(self.source_bones),
+            "final_bones": len(self.bones),
+            "weighted_source_bones": len(self.weighted_source),
+            "missing_required_vmd_bones": self.missing_required(),
+        }

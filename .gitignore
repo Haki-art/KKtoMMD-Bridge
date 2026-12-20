@@ -1,0 +1,21 @@
+# Local Blender / MMD / PMX test output (several GB)
+tests/
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyd
+.venv/
+venv/
+
+# Blender and test logs
+*.blend
+*.blend1
+*.blend2
+*.log
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
