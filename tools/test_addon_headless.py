@@ -7,18 +7,18 @@ output_root = argv[1]
 out_blend = argv[2]
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
-r = bpy.ops.preferences.addon_enable(module='kkpmx_oneclick')
-print('ADDON_ENABLE', r, 'in prefs', 'kkpmx_oneclick' in bpy.context.preferences.addons)
-print('HAS_SETTINGS', hasattr(bpy.context.scene, 'kkpmx_settings'))
+r = bpy.ops.preferences.addon_enable(module='kktommdbridge')
+print('ADDON_ENABLE', r, 'in prefs', 'kktommdbridge' in bpy.context.preferences.addons)
+print('HAS_SETTINGS', hasattr(bpy.context.scene, 'kktommdbridge_settings'))
 print('HAS_MMD', hasattr(bpy.types.Object, 'mmd_type'))
-p = bpy.context.scene.kkpmx_settings
+p = bpy.context.scene.kktommdbridge_settings
 p.source = source
 p.output = output_root
 p.outfit = -1
 p.a_pose = 37.5
 p.scale = 12.5
 p.import_scene = True
-r = bpy.ops.kkpmx.convert_character()
+r = bpy.ops.kktommdbridge.convert_character()
 print('CONVERT_RESULT', r)
 print('RESULT_PATH', p.result)
 print('SUMMARY', p.summary)

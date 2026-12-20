@@ -9,8 +9,8 @@ from pathlib import Path
 import bpy
 from bpy.props import BoolProperty, FloatProperty, IntProperty, PointerProperty, StringProperty
 
-from .kkpmx import __version__ as CORE_VERSION
-from .kkpmx.convert import Converter
+from .kktommdbridge import __version__ as CORE_VERSION
+from .kktommdbridge.convert import Converter
 
 
 def _abs(path_value: str) -> Path:
@@ -31,7 +31,7 @@ def _ensure_mmd_tools() -> bool:
     return _has_mmd_tools()
 
 
-class KKPMX_Settings(bpy.types.PropertyGroup):
+class KKTOMMD_Settings(bpy.types.PropertyGroup):
     source: StringProperty(
         name='KKBP 导出目录',
         subtype='DIR_PATH',
@@ -39,7 +39,7 @@ class KKPMX_Settings(bpy.types.PropertyGroup):
     output: StringProperty(
         name='输出根目录',
         subtype='DIR_PATH',
-        description='留空时自动使用导出目录旁的 KKPMX_Output')
+        description='留空时自动使用导出目录旁的 KKtoMMD_Bridge_Output')
     outfit: IntProperty(
         name='服装编号',
         default=-1,
@@ -68,8 +68,8 @@ class KKPMX_Settings(bpy.types.PropertyGroup):
     armature: PointerProperty(name='最近导入的骨架', type=bpy.types.Object)
 
 
-class KKPMX_OT_convert(bpy.types.Operator):
-    bl_idname = 'kkpmx.convert_character'
+class KKTOMMD_OT_convert(bpy.types.Operator):
+    bl_idname = 'kktommdbridge.convert_character'
     bl_label = '一键转换并导入 PMX'
     bl_description = '读取 KKBP 导出目录，生成 MMD 标准 PMX，并可直接导入 Blender 查看'
     bl_options = {'REGISTER', 'UNDO'}
@@ -79,7 +79,7 @@ class KKPMX_OT_convert(bpy.types.Operator):
         return context.mode == 'OBJECT'
 
     def execute(self, context):
-        p = context.scene.kkpmx_settings
+        p = context.scene.kktommdbridge_settings
         if not p.source.strip():
             self.report({'ERROR'}, '请先选择 KKBP 导出的角色根目录')
             return {'CANCELLED'}
@@ -89,7 +89,7 @@ class KKPMX_OT_convert(bpy.types.Operator):
             self.report({'ERROR'}, '所选目录中没有 model.pmx，请选择角色根目录（不是 Outfit 子目录）')
             return {'CANCELLED'}
 
-        output_root = _abs(p.output) if p.output.strip() else source.parent / 'KKPMX_Output'
+        output_root = _abs(p.output) if p.output.strip() else source.parent / 'KKtoMMD_Bridge_Output'
         label = re.sub(r'^\d{8,}_', '', source.name) or 'Koikatsu'
         stamp = datetime.now().strftime('%Y%m%d_%H%M%S')
         destination = output_root / f'{label}_{stamp}'
@@ -128,7 +128,7 @@ class KKPMX_OT_convert(bpy.types.Operator):
             if win:
                 win.cursor_set('DEFAULT')
 
-    def _import_preview(self, context, path: Path, label: str, p: KKPMX_Settings):
+    def _import_preview(self, context, path: Path, label: str, p: KKTOMMD_Settings):
         if not _ensure_mmd_tools():
             p.armature = None
             p.notice = (p.notice + '；' if p.notice else '') + \
@@ -186,13 +186,13 @@ class KKPMX_OT_convert(bpy.types.Operator):
         self.report({'INFO'}, f'已生成 PMX 并导入 Blender：{path}')
 
 
-class KKPMX_OT_open_folder(bpy.types.Operator):
-    bl_idname = 'kkpmx.open_output_folder'
+class KKTOMMD_OT_open_folder(bpy.types.Operator):
+    bl_idname = 'kktommdbridge.open_output_folder'
     bl_label = '打开输出目录'
     bl_description = '在文件管理器中打开最近一次生成 PMX 的文件夹'
 
     def execute(self, context):
-        p = context.scene.kkpmx_settings
+        p = context.scene.kktommdbridge_settings
         if not p.result:
             self.report({'WARNING'}, '还没有生成 PMX')
             return {'CANCELLED'}
@@ -204,17 +204,17 @@ class KKPMX_OT_open_folder(bpy.types.Operator):
         return {'FINISHED'}
 
 
-class KKPMX_PT_panel(bpy.types.Panel):
-    bl_idname = 'KKPMX_PT_main'
+class KKTOMMD_PT_panel(bpy.types.Panel):
+    bl_idname = 'KKTOMMD_PT_main'
     bl_label = '恋活 → MMD PMX'
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
-    bl_category = 'KKPMX'
+    bl_category = 'KKtoMMD Bridge'
     bl_order = 0
 
     def draw(self, context):
         layout = self.layout
-        p = context.scene.kkpmx_settings
+        p = context.scene.kktommdbridge_settings
 
         box = layout.box()
         box.label(text='01  KKBP 导出角色目录', icon='FILE_FOLDER')
@@ -230,11 +230,11 @@ class KKPMX_PT_panel(bpy.types.Panel):
         box.prop(p, 'import_scene')
         box.prop(p, 'output', text='输出到')
         if not p.output.strip():
-            box.label(text='留空 = 导出目录旁的 KKPMX_Output', icon='INFO')
+            box.label(text='留空 = 导出目录旁的 KKtoMMD_Bridge_Output', icon='INFO')
 
         col = layout.column()
         col.scale_y = 1.55
-        col.operator('kkpmx.convert_character', text='一键转换为 PMX 并导入', icon='EXPORT')
+        col.operator('kktommdbridge.convert_character', text='一键转换为 PMX 并导入', icon='EXPORT')
 
         if not _has_mmd_tools():
             warn = layout.box()
@@ -248,7 +248,7 @@ class KKPMX_PT_panel(bpy.types.Panel):
             if p.notice:
                 box.label(text=p.notice, icon='INFO')
             row = box.row(align=True)
-            row.operator('kkpmx.open_output_folder', text='打开输出目录', icon='FILE_FOLDER')
+            row.operator('kktommdbridge.open_output_folder', text='打开输出目录', icon='FILE_FOLDER')
             if p.armature:
                 box.label(text=f'已导入骨架：{p.armature.name}', icon='ARMATURE_DATA')
 
@@ -261,20 +261,20 @@ class KKPMX_PT_panel(bpy.types.Panel):
         box.label(text='· 日文形态键：まばたき、あいうえお 等')
         box.label(text='· 贴图复制与服装透明遮罩')
         box.label(text='转换完成后即可将 model.pmx 直接拖入 MMD', icon='INFO')
-        layout.label(text=f'KKPMX One-Click {CORE_VERSION} · Blender 3.6+')
+        layout.label(text=f'KKtoMMD Bridge {CORE_VERSION} · Blender 3.6+')
 
 
-classes = (KKPMX_Settings, KKPMX_OT_convert, KKPMX_OT_open_folder, KKPMX_PT_panel)
+classes = (KKTOMMD_Settings, KKTOMMD_OT_convert, KKTOMMD_OT_open_folder, KKTOMMD_PT_panel)
 
 
 def register():
     for cls in classes:
         bpy.utils.register_class(cls)
-    bpy.types.Scene.kkpmx_settings = PointerProperty(type=KKPMX_Settings)
+    bpy.types.Scene.kktommdbridge_settings = PointerProperty(type=KKTOMMD_Settings)
 
 
 def unregister():
-    if hasattr(bpy.types.Scene, 'kkpmx_settings'):
-        del bpy.types.Scene.kkpmx_settings
+    if hasattr(bpy.types.Scene, 'kktommdbridge_settings'):
+        del bpy.types.Scene.kktommdbridge_settings
     for cls in reversed(classes):
         bpy.utils.unregister_class(cls)

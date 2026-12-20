@@ -6,7 +6,7 @@ if str(addons) not in sys.path:
 from mmd_tools.core import pmx
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root))
-from kkpmx import pmx as ourpmx
+from kktommdbridge import pmx as ourpmx
 
 ref_path = r'D:\改装\崩坏三\希娜\崩坏3 2.0—希娜狄雅4.0_by_神帝宇_6726dfe143c5c9aebce451ae5f61c71a (1)\崩坏3 2.0—希娜狄雅4.0\希娜狄雅3.0.pmx'
 our = ourpmx.load(root / 'tests' / 'out_v9' / 'model.pmx')

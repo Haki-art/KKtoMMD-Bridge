@@ -28,5 +28,5 @@ for name, value in data.items():
         raise ValueError((name, value))
 lines += ['}', '', '# Reference head height in MMD units (reference PMX).',
           'REFERENCE_HEAD_Y = 17.32', '']
-(root / 'kkpmx' / 'display_ref.py').write_text('\n'.join(lines), encoding='utf-8')
-print('written', root / 'kkpmx' / 'display_ref.py')
+(root / 'kktommdbridge' / 'display_ref.py').write_text('\n'.join(lines), encoding='utf-8')
+print('written', root / 'kktommdbridge' / 'display_ref.py')

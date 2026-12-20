@@ -1,0 +1,39 @@
+# KKtoMMD Bridge
+
+KKtoMMD Bridge 是一个 Blender 3.6 插件，用于把 Koikatsu KKBP Exporter 导出的角色目录转换为 MMD 可用的 PMX，并在 Blender 中自动导入预览。
+
+## 功能
+
+- 一键完成 KKBP 导出目录到 PMX 的转换
+- 保留 92 根 MMD 标准骨骼和标准辅助骨
+- 设置 T-pose 到 A-pose、IK、骨骼局部轴和旋转付与
+- 生成 29 个日文形态键，并处理口型牙齿
+- 复制贴图并处理服装透明遮罩
+- 转换后可使用 MMD Tools 在 Blender 中检查模型
+- 生成的 PMX 已验证可在 MMD 9.32 中载入并播放 VMD
+
+## 安装
+
+1. 打开 Blender 3.6。
+2. 进入 `编辑 → 偏好设置 → 插件`。
+3. 通过右上角的 `安装...` 选择 `KKtoMMD_Bridge-*.zip`。
+4. 启用 **KKtoMMD Bridge**。
+5. 如果 Blender 之前已经运行，请先完全退出再重新打开。
+
+## 使用
+
+1. 在 3D 视图中按 `N`，打开 **KKtoMMD Bridge** 标签页。
+2. 选择 KKBP 导出的角色根目录（包含 `model.pmx` 和 `Outfit NN`）。
+3. 需要时调整服装编号、A-pose 角度、PMX 比例和输出目录。
+4. 点击转换。输出默认位于导出目录旁的 `KKtoMMD_Bridge_Output`。
+
+## 限制
+
+- 不生成物理刚体和关节。
+- 头发、裙摆、胸部、配饰没有独立骨骼。
+- 不包含 VMD 导入功能。
+- Blender 4.x 未作为正式验证环境。
+
+版本更新、更新说明和 ZIP 下载见 GitHub Releases：
+
+<https://github.com/Haki-art/KKtoMMD-Bridge/releases/>

@@ -3,8 +3,8 @@ from collections import defaultdict
 import sys
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root))
-from kkpmx import pmx
-from kkpmx.convert import MORPHS, MOUTH_GROUPS, EYE_GROUPS, BROW_GROUPS, _morph_parts
+from kktommdbridge import pmx
+from kktommdbridge.convert import MORPHS, MOUTH_GROUPS, EYE_GROUPS, BROW_GROUPS, _morph_parts
 
 src = Path(r'E:\kk\Koikatu\Export_PMX\20261219043046_春野千佳\model.pmx')
 m = pmx.load(src)

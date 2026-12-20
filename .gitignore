@@ -1,6 +1,10 @@
 # Local Blender / MMD / PMX test output (several GB)
 tests/
 
+# Local screenshots, reports, release artifacts
+docs/
+dist/
+
 # Python
 __pycache__/
 *.py[cod]

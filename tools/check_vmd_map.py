@@ -2,7 +2,7 @@ import struct, sys
 from collections import Counter
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from kkpmx import pmx
+from kktommdbridge import pmx
 
 vmd_path = sys.argv[1]
 pmx_path = sys.argv[2]

@@ -1,7 +1,7 @@
 import sys, math
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from kkpmx import pmx
+from kktommdbridge import pmx
 
 path = sys.argv[1] if len(sys.argv) > 1 else r'C:\Users\26407\Documents\deepseek-harness\default-workspace\kktopmx\tests\out_v1\model.pmx'
 m = pmx.load(path)

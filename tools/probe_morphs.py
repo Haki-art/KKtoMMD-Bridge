@@ -3,7 +3,7 @@ from collections import Counter
 import sys
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root))
-from kkpmx import pmx
+from kktommdbridge import pmx
 
 src = Path(r'E:\kk\Koikatu\Export_PMX\20261219043046_春野千佳')
 for path in [src / 'model.pmx', src / 'Outfit 00' / 'model.pmx']:

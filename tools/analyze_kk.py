@@ -4,7 +4,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from kkpmx import pmx
+from kktommdbridge import pmx
 
 root = Path(r'E:\kk\Koikatu\Export_PMX\20261219043046_春野千佳')
 base = pmx.load(root / 'model.pmx')
