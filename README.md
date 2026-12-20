@@ -269,7 +269,7 @@ kkpmx/
   convert.py              材质/贴图/形态键/报告
   texproc.py              服装透明遮罩
 tools/                    开发与验证脚本
-tests/                    实际导出、VMD、Blender 与 MMD 截图/报告
+tests/                    本地测试输出（体积大，已由 .gitignore 排除）
 docs/                     预览与测试截图
 dist/                     可安装 zip 与示例 PMX
 ```
