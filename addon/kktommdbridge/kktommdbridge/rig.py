@@ -165,7 +165,8 @@ REFERENCE_LOCAL_AXES = {
 # model.  Upper-arm rows are t = (i+0.5)/6; forearm rows are t = 1+(i+0.5)/6,
 # where t runs from shoulder to elbow to wrist.  Blending the rows gives the
 # same smooth twist spread as the reference model and keeps layered sleeves
-# (body, inner shirt, jacket) deforming together.
+# (body, inner shirt, jacket) deforming together.  The target's low-poly
+# sleeves subsequently fold the twist-bone part onto 腕 / ひじ.
 ARM_PROFILE_UPPER = (
     {"腕": .99, "腕捩1": .01},
     {"腕": .45, "腕捩1": .55},
@@ -256,8 +257,10 @@ class RigBuilder:
         self._build_source_maps()
         self._build_weight_map()
         self.arm_profile_data = []
+        self.twist_to_main = {}
         self._prune_unused()
         self._build_arm_profile_data()
+        self._build_twist_to_main()
         self._set_display_connections()
 
     # ------------------------------------------------------------------
@@ -591,9 +594,9 @@ class RigBuilder:
         standard rig puts that weight on 腕捩1/2/3 and 手捩1/2/3, whose rotations
         are partial copies (append rotation) of 腕捩 / 手捩.  The source rings
         are remapped to those helpers here; final_vertex then replaces the arm
-        portion with the parameterised reference distribution so master and
-        helper weights are spread along the limb instead of collapsing at the
-        sleeve seam.
+        portion with the parameterised reference distribution and folds its
+        twist part onto 腕 / ひじ so the target's long sleeves follow the limb
+        instead of collapsing at the sleeve seam.
         """
         self.weight_map: dict[str, list[tuple[int, float]]] = {}
 
@@ -768,6 +771,27 @@ class RigBuilder:
             wrist = self.bones[self.final_index[prefix + "手首"]].position
             self.arm_profile_data.append((prefix, chain, arm, elbow, wrist))
 
+    def _build_twist_to_main(self):
+        """Use main limb weights for the low-poly target sleeves.
+
+        The reference profile is retained for the elbow/hand transition, but
+        the target's long jacket tube collapses when the twist masters and
+        helpers drive it.  Folding that weight onto 腕 / ひじ keeps the sleeve
+        bending with the limb instead of twisting into itself.
+        """
+        self.twist_to_main = {}
+        for prefix in ("左", "右"):
+            arm = self.final_index.get(prefix + "腕")
+            elbow = self.final_index.get(prefix + "ひじ")
+            for suffix in ("腕捩", "腕捩1", "腕捩2", "腕捩3"):
+                idx = self.final_index.get(prefix + suffix)
+                if idx is not None and arm is not None:
+                    self.twist_to_main[idx] = arm
+            for suffix in ("手捩", "手捩1", "手捩2", "手捩3"):
+                idx = self.final_index.get(prefix + suffix)
+                if idx is not None and elbow is not None:
+                    self.twist_to_main[idx] = elbow
+
     @staticmethod
     def _arm_profile_at(t, prefix):
         if t <= 1.0:
@@ -857,6 +881,13 @@ class RigBuilder:
         total = sum(w for _, w in top)
         top = [(b, w / total) for b, w in top]
         top = self._apply_arm_profile(nv.co, top, wrist_source)
+        if self.twist_to_main:
+            folded = defaultdict(float)
+            for bi, w in top:
+                folded[self.twist_to_main.get(bi, bi)] += w
+            items = sorted(folded.items(), key=lambda kv: -kv[1])[:4]
+            total = sum(w for _, w in items)
+            top = [(bi, w / total) for bi, w in items]
         nv.bones = [top[0][0], 0, 0, 0]
         nv.weights = [1.0, 0.0, 0.0, 0.0]
         if len(top) == 1:

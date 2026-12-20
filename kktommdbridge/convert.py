@@ -26,6 +26,100 @@ EYE_GROUPS = {"eye_face", "eye_nose", "eye_siroL", "eye_siroR", "eye_line_u", "e
 MOUTH_GROUPS = {"kuti_face", "kuti_nose", "kuti_ha", "kuti_sita"}
 BROW_GROUPS = {"mayuge"}
 
+def _prune_hidden_body_arms(model: pmx.Model, rig: RigBuilder) -> int:
+    """Delete the body arm faces hidden by a long jacket.
+
+    The long jacket sleeve is a separate low-poly tube.  The body arm underneath
+    is always covered, but if it pokes through at sharp twists it reads as a
+    white/skin-coloured flap on the sleeve.  Only cf_m_body faces on the arm
+    chain are removed, the material and every vertex stay in place.
+    """
+    if not any("top_jacket" in m.name for m in model.materials):
+        return 0
+    cache = [None] * len(model.vertices)
+
+    def arm_t(vi):
+        if cache[vi] is not None:
+            return cache[vi]
+        v = model.vertices[vi]
+        weights = {bi: w for bi, w in v.normalized()}
+        for prefix, chain, arm, elbow, wrist in rig.arm_profile_data:
+            if sum(w for bi, w in weights.items() if bi in chain) < 0.5:
+                continue
+            v1 = tuple(elbow[i] - arm[i] for i in range(3))
+            w1 = tuple(v.co[i] - arm[i] for i in range(3))
+            l1 = sum(x * x for x in v1)
+            t1 = max(0.0, min(1.0, sum(w1[i] * v1[i] for i in range(3)) / l1)) if l1 > 1e-12 else 0.0
+            q1 = tuple(arm[i] + v1[i] * t1 for i in range(3))
+            d1 = sum((v.co[i] - q1[i]) ** 2 for i in range(3))
+            v2 = tuple(wrist[i] - elbow[i] for i in range(3))
+            w2 = tuple(v.co[i] - elbow[i] for i in range(3))
+            l2 = sum(x * x for x in v2)
+            t2 = max(0.0, min(1.0, sum(w2[i] * v2[i] for i in range(3)) / l2)) if l2 > 1e-12 else 0.0
+            q2 = tuple(elbow[i] + v2[i] * t2 for i in range(3))
+            d2 = sum((v.co[i] - q2[i]) ** 2 for i in range(3))
+            cache[vi] = (t1 if d1 <= d2 else 1.0 + t2, True)
+            return cache[vi]
+        cache[vi] = (0.0, False)
+        return cache[vi]
+
+    ranges = []
+    pos = 0
+    for mat in model.materials:
+        n = mat.face_count // 3
+        ranges.append((mat.name, pos, n))
+        pos += n
+
+    # Only prune when the jacket actually reaches the forearm.
+    long_sleeve = False
+    for name, start, count in ranges:
+        if "top_jacket" not in name:
+            continue
+        for fi in range(start, start + count):
+            for vi in model.faces[fi]:
+                t, ok = arm_t(vi)
+                if ok and t > 1.6:
+                    long_sleeve = True
+                    break
+            if long_sleeve:
+                break
+        if long_sleeve:
+            break
+    if not long_sleeve:
+        return 0
+
+    delete = set()
+    for name, start, count in ranges:
+        if not name.startswith("cf_m_body"):
+            continue
+        for fi in range(start, start + count):
+            hidden = True
+            for vi in model.faces[fi]:
+                t, ok = arm_t(vi)
+                if not ok or t >= 1.90:
+                    hidden = False
+                    break
+            if hidden:
+                delete.add(fi)
+    if not delete:
+        return 0
+
+    kept = []
+    counts = []
+    for name, start, count in ranges:
+        kept_count = 0
+        for fi in range(start, start + count):
+            if fi in delete:
+                continue
+            kept.append(model.faces[fi])
+            kept_count += 1
+        counts.append(kept_count)
+    model.faces = kept
+    for mat, kept_count in zip(model.materials, counts):
+        mat.face_count = kept_count * 3
+    return len(delete)
+
+
 # (MMD morph, MMD panel, source groups, source suffix, English label)
 MORPHS = [
     ("まばたき", 2, EYE_GROUPS, "def_cl", "Blink"),
@@ -331,6 +425,7 @@ class Converter:
         store = TextureStore(self.destination, source, outfit_dir, int(re.match(r"Outfit\s+(\d+)", outfit_dir.name, re.I).group(1)))
         self._add_geometry(final, base, 0, source, store)
         self._add_geometry(final, outfit, base_count, outfit_dir, store)
+        pruned_body_faces = _prune_hidden_body_arms(final, rig)
         self._add_morphs(final, base, rig, final.vertices)
         final.bones = rig.bones
         self._fix_eye_geometry(final, base)
@@ -364,6 +459,7 @@ class Converter:
             "morphs": [m.name for m in reloaded.morphs],
             "textures_copied": len(final.textures),
             "textures_with_alpha_masks": store.masked,
+            "hidden_body_arm_faces_removed": pruned_body_faces,
             "texture_folder": "tex",
             "eye_geometry": self.eye_fix_report,
             "format": "PMX 2.0 / UTF-16LE",
