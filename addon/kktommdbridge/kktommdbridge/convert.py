@@ -524,17 +524,14 @@ class Converter:
         return m
 
     def _fix_eye_geometry(self, final, base):
-        """Make the eye whites follow the eye bone and use the eyeball center.
+        """Use the eyeball centre as pivot but leave the white on the head.
 
-        KKBP's hitomi material is a full-eye, nearly flat transparent overlay;
-        the eye white is a separate spherical shell.  Rotating only the hitomi
-        overlay around the original shallow pivot lets the iris sink behind the
-        white shell.  Moving the iris vertices to the sclera surface fixed the
-        clipping but visibly pushed the pupil forward in profile.  Keep every
-        pupil/eye-white vertex at its original rest position and instead rotate
-        the eyeball shell with the iris (eyelids, lashes and face skin stay on
-        the head).  The eye-bone pivot is placed at the fitted eye-white sphere
-        center; reference local axes and 両目 rotation grants remain unchanged.
+        KKBP's hitomi material is the iris/pupil overlay; the eye white is a
+        separate spherical shell.  The eye bone must rotate only the iris,
+        otherwise a large gaze turns the whole eyeball and the eyelids expose
+        the white's cut edge.  The white stays weighted to 頭; only the fitted
+        eyeball centre is used as the 左目/右目 pivot so the iris rotates in
+        place without moving the white.
         """
         white: set[int] = set()
         hitomi: set[int] = set()
@@ -554,6 +551,7 @@ class Converter:
         bones = {b.name: i for i, b in enumerate(final.bones)}
         if "左目" not in bones or "右目" not in bones:
             return
+        head_bone = bones.get("頭")
         left_sign = 1.0 if final.bones[bones["左目"]].position[0] >= 0 else -1.0
         for side, bone_name in (("左", "左目"), ("右", "右目")):
             sign = left_sign if side == "左" else -left_sign
@@ -566,19 +564,52 @@ class Converter:
                 continue
             center, radius = fit
             eye_bone = bones[bone_name]
-            for i in whites:
+            # The KKBP hitomi overlay is nearly flat and some of its rim is
+            # inside the white shell.  With the white now fixed on the head,
+            # that rim would disappear behind the sclera at large gaze angles.
+            # Clamp only the inside vertices to the white surface; the pupil
+            # centre (already outside the sphere) keeps its original rest
+            # position and the iris rotates around the fitted eyeball centre.
+            margin = 0.006
+            for i in hids:
                 v = final.vertices[i]
-                v.weight_type = 0
-                v.bones = [eye_bone, 0, 0, 0]
-                v.weights = [1.0, 0.0, 0.0, 0.0]
-                v.sdef = None
+                dx = v.co[0] - center[0]
+                dy = v.co[1] - center[1]
+                dz = v.co[2] - center[2]
+                dist = math.sqrt(dx * dx + dy * dy + dz * dz)
+                if 1e-9 < dist < radius + margin:
+                    scale = (radius + margin) / dist
+                    v.co = (center[0] + dx * scale, center[1] + dy * scale,
+                            center[2] + dz * scale)
+            # Guard against any source mapping that accidentally put the
+            # white on an eye bone: move that influence back to the head.
+            if head_bone is not None:
+                for i in whites:
+                    v = final.vertices[i]
+                    pairs = {bi: w for bi, w in v.normalized() if bi == eye_bone}
+                    if not pairs:
+                        continue
+                    kept = [(bi, w) for bi, w in v.normalized() if bi != eye_bone]
+                    kept.append((head_bone, pairs[eye_bone]))
+                    total = sum(w for _, w in kept)
+                    if total <= 1e-9:
+                        continue
+                    v.bones = [bi for bi, _ in kept[:4]]
+                    v.weights = [w / total for _, w in kept[:4]]
+                    v.weight_type = 0 if len(kept) == 1 else (1 if len(kept) == 2 else 2)
+                    if len(v.bones) < 4:
+                        v.bones += [0] * (4 - len(v.bones))
+                        v.weights += [0.0] * (4 - len(v.weights))
+                    v.sdef = None
             final.bones[eye_bone].position = center
             self.eye_fix_report[bone_name] = {
                 "white_center": [round(float(x), 6) for x in center],
                 "white_radius": round(float(radius), 6),
                 "white_vertices": len(whites),
                 "iris_vertices": len(hids),
-                "eye_white_follows_eye": True,
+                "eye_white_follows_eye": False,
+                "eye_white_bone": "頭",
+                "iris_surface_clamped": True,
             }
 
     @staticmethod
