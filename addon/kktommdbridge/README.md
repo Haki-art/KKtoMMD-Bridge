@@ -2,6 +2,15 @@
 
 KKtoMMD Bridge 是一个 Blender 3.6 插件，用于把 Koikatsu KKBP Exporter 导出的角色目录转换为 MMD 可用的 PMX，并在 Blender 中自动导入预览。
 
+## 前置依赖（必须安装 KKBP）
+
+本插件不包含 KKBP，也不能代替 KKBP 的导出功能。使用前必须先下载并安装原版 **KKBP Exporter**：
+
+- 原项目地址：<https://gitgoon.dev/kkbp-dev/KKBP_Exporter>
+- KKBP Exporter 5.0 发布页：<https://gitgoon.dev/kkbp-dev/KKBP_Exporter/releases/tag/5.0>
+
+KKBP Exporter 是 Koikatsu 的 BepInEx 插件，原作者为 MediaMoots。需要先在游戏中安装并启用 KKBP Exporter，导出角色目录后，再在 Blender 中使用本插件。
+
 ## 功能
 
 - 一键完成 KKBP 导出目录到 PMX 的转换
