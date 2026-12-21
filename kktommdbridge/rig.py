@@ -235,18 +235,82 @@ def _lerp(a, b, t):
     return (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t)
 
 
+def _mat3_mul(a, b):
+    return tuple(
+        tuple(sum(a[row][k] * b[k][col] for k in range(3)) for col in range(3))
+        for row in range(3)
+    )
+
+
+def _mat3_vec(a, v):
+    return tuple(a[row][0] * v[0] + a[row][1] * v[1] + a[row][2] * v[2]
+                 for row in range(3))
+
+
+def _mat3_quat(q):
+    """Unity quaternion (w, x, y, z) to a 3x3 rotation matrix."""
+    w, x, y, z = (float(v) for v in q)
+    length = math.sqrt(w * w + x * x + y * y + z * z)
+    if length < 1e-12:
+        return ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+    w, x, y, z = w / length, x / length, y / length, z / length
+    return (
+        (1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y - w * z), 2.0 * (x * z + w * y)),
+        (2.0 * (x * y + w * z), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z - w * x)),
+        (2.0 * (x * z - w * y), 2.0 * (y * z + w * x), 1.0 - 2.0 * (x * x + y * y)),
+    )
+
+
+def _swap_yz(a):
+    """Conjugate a game-space matrix for the PMX (x, z, y) axis mapping."""
+    return (
+        (a[0][0], a[0][2], a[0][1]),
+        (a[2][0], a[2][2], a[2][1]),
+        (a[1][0], a[1][2], a[1][1]),
+    )
+
+
+def _rotation_scale_matrices(world_rotation, world_scale, global_scale):
+    """Return (A, N) for a scaled bone in PMX coordinates.
+
+    A maps positions and morph offsets; N is the corresponding inverse-
+    transpose normal matrix.  FinalBoneInfo keeps the bone scale/rotation
+    axes in the same Y-up bone space as the PMX export; worldPosition is
+    converted separately.  The important part is that the scale axes follow
+    the bone's world rotation (for example cf_J_Eye_rz_L/R and eyebrow
+    bones), not world X/Y/Z.  The global height scale is factored out so the
+    MMD body/head proportion stays compatible with the rest of the bridge.
+    """
+    scale = [float(v) / global_scale for v in world_scale]
+    rotation = _mat3_quat(world_rotation)
+    # R * S * R^T : non-uniform local scale expressed in world axes.
+    a = [[0.0, 0.0, 0.0] for _ in range(3)]
+    n = [[0.0, 0.0, 0.0] for _ in range(3)]
+    for i in range(3):
+        for j in range(3):
+            a[i][j] = sum(
+                rotation[i][k] * scale[k] * rotation[j][k] for k in range(3)
+            )
+            n[i][j] = sum(
+                rotation[i][k] * (1.0 / max(abs(scale[k]), 1e-8)) * rotation[j][k]
+                for k in range(3)
+            )
+    return tuple(tuple(row) for row in a), tuple(tuple(row) for row in n)
+
+
 class RigBuilder:
     """Transform the T-pose KKBP rig and PMX vertices into an MMD A-pose rig."""
 
     def __init__(self, base: pmx.Model, outfit: pmx.Model | None, angle: float = 37.5,
                  scale: float = 12.5, bone_scales: dict | None = None,
-                 face_shape: bool = True):
+                 face_shape: bool = True, bone_info: dict | None = None):
         self.base = base
         self.outfit = outfit
         self.models = [base] + ([outfit] if outfit is not None else [])
         self.angle = math.radians(float(angle))
         self.scale = float(scale)
         self.bone_scales = bone_scales or {}
+        self.bone_info = bone_info or {}
         self.face_shape = bool(face_shape)
         if self.angle < 0 or self.angle > math.radians(75):
             raise ValueError("A-pose angle must be between 0 and 75 degrees")
@@ -254,7 +318,7 @@ class RigBuilder:
         self.source_bones = base.bones
         self._build_children()
         self._find_accessory_hair_bones()
-        self._apply_head_face_scale()
+        self._apply_head_face_scale_world()
         self._apply_accessory_hair_scale()
         self._build_arm_chains()
         self._apply_apose()
@@ -473,6 +537,161 @@ class RigBuilder:
             b = self.source_bones[i]
             b.position = scaled_point(tuple(b.position), tr)
 
+    def _apply_head_face_scale_world(self):
+        """Bake game face shape using FinalBoneInfo world rotations.
+
+        The previous implementation used only the diagonal local scales and
+        therefore ignored `worldRotation`, parent scale space and the final
+        joint positions.  Rotated face/eye bones (for example
+        ``cf_J_Eye_rz_L/R``) were scaled along world X/Y/Z instead of their
+        own axes, which distorted the eye opening and face contour.  This
+        path applies the complete final world scale/rotation hierarchy.
+        """
+        self.head_face_transforms = {}
+        self.head_face_linear = {}
+        self.head_face_scale_bones = []
+        self.head_face_scaled_vertices = 0
+        if not self.face_shape:
+            return
+        if not self.bone_info:
+            # Older exports only have local scales; keep the previous path as
+            # a graceful fallback.
+            self._apply_head_face_scale()
+            return
+
+        head_i = self.by_name.get("cf_s_head")
+        if head_i is None:
+            return
+        desc = self._descendants(head_i)
+
+        height = self.bone_info.get("cf_n_height", {})
+        height_scale = height.get("worldScale")
+        global_scale = float(height_scale[0]) if height_scale and height_scale[0] > 1e-6 else 1.0
+
+        # A: position/morph matrix, N: inverse-transpose matrix for normals,
+        # target: final joint position in PMX space (FinalBoneInfo world
+        # positions are Blender Z-up, hence the (x, z, y) mapping).
+        matrices: dict[int, tuple[tuple[tuple[float, ...], ...],
+                                  tuple[tuple[float, ...], ...],
+                                  tuple[float, float, float]]] = {}
+        for i in desc:
+            bone = self.source_bones[i]
+            if not bone.name.startswith("cf_"):
+                continue
+            entry = self.bone_info.get(bone.name)
+            if not entry:
+                continue
+            world_scale = entry.get("worldScale")
+            world_rotation = entry.get("worldRotation") or (1.0, 0.0, 0.0, 0.0)
+            if not world_scale or len(world_scale) != 3 or len(world_rotation) != 4:
+                continue
+            a, n = _rotation_scale_matrices(world_rotation, world_scale, global_scale)
+            world_position = entry.get("worldPosition")
+            if world_position and len(world_position) == 3:
+                target = (world_position[0] / global_scale,
+                          world_position[2] / global_scale,
+                          world_position[1] / global_scale)
+            else:
+                target = tuple(bone.position)
+            matrices[i] = (a, n, target)
+            if max(
+                abs(a[r][c] - (1.0 if r == c else 0.0))
+                for r in range(3) for c in range(3)
+            ) > 1e-6:
+                self.head_face_scale_bones.append(bone.name)
+
+        if not matrices:
+            return
+
+        def nearest_cf(index: int):
+            j = index
+            while j >= 0:
+                if j in matrices:
+                    return j
+                parent = self.source_bones[j].parent
+                if parent < 0 or parent == j:
+                    break
+                j = parent
+            return None
+
+        transforms = {}
+        for i in desc:
+            source = nearest_cf(i)
+            if source is None:
+                continue
+            a, n, target = matrices[source]
+            p = tuple(self.source_bones[i].position)
+            if source != i:
+                # Hair/accessory bones inherit the head/face scale around
+                # their own final joint; their own N_move/root scales are
+                # handled by the accessory pass below.
+                target = p
+            scaled_p = _mat3_vec(a, p)
+            t = tuple(target[k] - scaled_p[k] for k in range(3))
+            if max(
+                abs(a[r][c] - (1.0 if r == c else 0.0))
+                for r in range(3) for c in range(3)
+            ) <= 1e-8 and max(abs(v) for v in t) <= 1e-12:
+                continue
+            transforms[i] = (a, t, n)
+            self.head_face_linear[i] = a
+
+        if not transforms:
+            return
+        self.head_face_transforms = transforms
+
+        def scaled_point(point, tr):
+            a, t, _ = tr
+            q = _mat3_vec(a, point)
+            return (q[0] + t[0], q[1] + t[1], q[2] + t[2])
+
+        for model in self.models:
+            for v in model.vertices:
+                pairs = v.normalized()
+                if not any(bi in transforms for bi, _ in pairs):
+                    continue
+                p0 = tuple(v.co)
+                n0 = tuple(v.normal)
+                p = [0.0, 0.0, 0.0]
+                n = [0.0, 0.0, 0.0]
+                total = 0.0
+                for bi, weight in pairs:
+                    if weight <= 1e-8:
+                        continue
+                    total += weight
+                    tr = transforms.get(bi)
+                    if tr is None:
+                        pp = p0
+                        nn = n0
+                    else:
+                        a, t, nmat = tr
+                        q = _mat3_vec(a, p0)
+                        pp = (q[0] + t[0], q[1] + t[1], q[2] + t[2])
+                        nn = _mat3_vec(nmat, n0)
+                    p[0] += weight * pp[0]
+                    p[1] += weight * pp[1]
+                    p[2] += weight * pp[2]
+                    n[0] += weight * nn[0]
+                    n[1] += weight * nn[1]
+                    n[2] += weight * nn[2]
+                if total <= 1e-9:
+                    continue
+                v.co = (p[0] / total, p[1] / total, p[2] / total)
+                length = math.sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2])
+                if length > 1e-12:
+                    v.normal = (n[0] / length, n[1] / length, n[2] / length)
+                self.head_face_scaled_vertices += 1
+
+        # Source joints already carry the game's shape positions; applying T
+        # to a joint leaves its position unchanged.  Update them anyway so
+        # any future caller that moves joints stays consistent.
+        for i in desc:
+            tr = transforms.get(i)
+            if tr is None:
+                continue
+            bone = self.source_bones[i]
+            bone.position = scaled_point(tuple(bone.position), tr)
+
     def _apply_accessory_hair_scale(self):
         """Bake accessory-root scale into hair/accessory vertices and joints.
 
@@ -566,6 +785,11 @@ class RigBuilder:
                     scaled[0] += w * vector[0]
                     scaled[1] += w * vector[1]
                     scaled[2] += w * vector[2]
+                elif isinstance(a[0], (tuple, list)):
+                    q = _mat3_vec(a, vector)
+                    scaled[0] += w * q[0]
+                    scaled[1] += w * q[1]
+                    scaled[2] += w * q[2]
                 else:
                     scaled[0] += w * a[0] * vector[0]
                     scaled[1] += w * a[1] * vector[1]

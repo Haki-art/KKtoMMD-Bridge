@@ -206,6 +206,10 @@ class KKTOMMD_Settings(bpy.types.PropertyGroup):
         name='应用游戏脸型缩放',
         default=True,
         description='把 KK_FinalBoneInfo 中的头部/脸部骨骼缩放烘焙到模型，匹配游戏脸型；关闭则使用 KKBP 原始脸型')
+    clean_custom_normals: BoolProperty(
+        name='清理自定义拆分法向',
+        default=True,
+        description='导入预览后删除 MMD Tools 的 Custom Split Normals，避免脸部缩放过后的异常发白和材质渲染错误')
     import_scene: BoolProperty(
         name='转换后在 Blender 中导入预览',
         default=True,
@@ -321,11 +325,86 @@ class KKTOMMD_OT_convert(bpy.types.Operator):
             if ob.type in ('ARMATURE', 'MESH') or getattr(ob, 'mmd_type', '') == 'ROOT':
                 ob.hide_set(False)
 
+        # PMX/MMD Tools imports source normals as custom split normals.  After
+        # the face-shape bake those normals can shade the face much brighter
+        # than the surrounding mesh, so regenerate them for the preview.
+        if p.clean_custom_normals:
+            self._clear_preview_custom_normals(context, created)
+
+        # The game's transparent face overlay (mf_m_primmaterial) carries its
+        # cutout in the texture alpha channel.  MMD Tools' default shader does
+        # not use it for opacity, so keep the mesh but give the preview an
+        # alpha-cutout material instead of deleting the polygons.
+        self._fix_preview_transparent_overlays(created)
+
         bpy.ops.object.select_all(action='DESELECT')
         arm.select_set(True)
         context.view_layer.objects.active = arm
         p.armature = arm
         self.report({'INFO'}, f'已生成 PMX 并导入 Blender：{path}')
+
+    @staticmethod
+    def _clear_preview_custom_normals(context, objects):
+        for ob in objects:
+            if ob.type != 'MESH' or not getattr(ob.data, 'has_custom_normals', False):
+                continue
+            try:
+                bpy.ops.object.select_all(action='DESELECT')
+                ob.select_set(True)
+                context.view_layer.objects.active = ob
+                bpy.ops.mesh.customdata_custom_splitnormals_clear()
+            except Exception:
+                traceback.print_exc()
+
+    @staticmethod
+    def _fix_preview_transparent_overlays(objects):
+        fixed = set()
+        for ob in objects:
+            if ob.type != 'MESH':
+                continue
+            for slot in ob.material_slots:
+                mat = slot.material
+                if mat is None or mat.name in fixed:
+                    continue
+                if 'primmaterial' not in mat.name.lower():
+                    continue
+                if not mat.use_nodes or mat.node_tree is None:
+                    continue
+                tree = mat.node_tree
+                image = None
+                base = tree.nodes.get('mmd_base_tex')
+                if base is not None and base.type == 'TEX_IMAGE' and base.image is not None:
+                    image = base.image
+                if image is None:
+                    for node in tree.nodes:
+                        if node.type == 'TEX_IMAGE' and node.image is not None:
+                            if 'toon' not in node.name.lower():
+                                image = node.image
+                                break
+                if image is None:
+                    continue
+
+                tree.nodes.clear()
+                texture = tree.nodes.new('ShaderNodeTexImage')
+                texture.image = image
+                bsdf = tree.nodes.new('ShaderNodeBsdfPrincipled')
+                output = tree.nodes.new('ShaderNodeOutputMaterial')
+                tree.links.new(texture.outputs['Color'], bsdf.inputs['Base Color'])
+                tree.links.new(texture.outputs['Alpha'], bsdf.inputs['Alpha'])
+                tree.links.new(bsdf.outputs['BSDF'], output.inputs['Surface'])
+                for attr, value in (
+                    ('blend_method', 'CLIP'),
+                    ('surface_render_method', 'DITHERED'),
+                    ('alpha_threshold', 0.5),
+                    ('use_backface_culling', False),
+                ):
+                    if not hasattr(mat, attr):
+                        continue
+                    try:
+                        setattr(mat, attr, value)
+                    except Exception:
+                        traceback.print_exc()
+                fixed.add(mat.name)
 
 
 class KKTOMMD_OT_open_folder(bpy.types.Operator):
@@ -371,6 +450,7 @@ class KKTOMMD_PT_panel(bpy.types.Panel):
         box.prop(p, 'scale')
         box.prop(p, 'eye_default')
         box.prop(p, 'face_shape')
+        box.prop(p, 'clean_custom_normals')
         box.prop(p, 'apply_masks')
         box.prop(p, 'import_scene')
         box.prop(p, 'output', text='输出到')

@@ -14,7 +14,7 @@ from .texproc import apply_alpha_mask, bpy_available
 
 # Materials which only carry helper geometry / hidden layers in the game.
 # Keeping them would produce stray polygons or doubled translucent layers.
-HIDDEN_MATERIAL = re.compile(r"(bonelyfans|gageye|namida|eyeline_kage|^m_mask|primmaterial)", re.I)
+HIDDEN_MATERIAL = re.compile(r"(bonelyfans|gageye|namida|eyeline_kage|^m_mask)", re.I)
 
 # Faces with these parts are better without MMD's toon edge: a black outline
 # around transparent cards looks like a dirty frame.
@@ -395,6 +395,52 @@ class Converter:
         self.report: dict = {}
         self.eye_fix_report: dict = {}
         self.eye_default_report: dict = {}
+        self.skin_color = (1.0, 1.0, 1.0)
+        self.eyebrow_color = None
+
+    @staticmethod
+    def _custom_value(path, key):
+        if not path.is_file():
+            return None
+        try:
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
+        except json.JSONDecodeError:
+            return None
+        for item in data if isinstance(data, list) else []:
+            if isinstance(item, dict) and item.get("Name") == key:
+                return item.get("Value")
+        return None
+
+    @staticmethod
+    def _parse_color(value):
+        if not isinstance(value, str):
+            return None
+        match = re.search(r"RGBA\(([^)]+)\)", value)
+        if not match:
+            return None
+        try:
+            parts = [float(x) for x in match.group(1).split(",")]
+        except ValueError:
+            return None
+        if len(parts) < 3:
+            return None
+        return tuple(max(0.0, min(1.0, x)) for x in parts[:3])
+
+    def _load_character_tones(self):
+        skin_main = self._parse_color(self._custom_value(
+            self.source / "KK_ChaFileCustomBody.json", "skinMainColor"))
+        skin_sub = self._parse_color(self._custom_value(
+            self.source / "KK_ChaFileCustomBody.json", "skinSubColor"))
+        if skin_main and skin_sub:
+            # The game skin shader blends main/sub by lighting.  MMD has a
+            # single diffuse multiplier, so use the midpoint instead of the
+            # nearly white main tone.
+            self.skin_color = tuple((a + b) * 0.5 for a, b in zip(skin_main, skin_sub))
+        elif skin_main:
+            self.skin_color = skin_main
+        eyebrow = self._parse_color(self._custom_value(
+            self.source / "KK_ChaFileCustomFace.json", "eyebrowColor"))
+        self.eyebrow_color = eyebrow
 
     def _load_bone_scales(self) -> dict:
         """Read KKBP's final bone scale table (accessory-root scale is not in PMX)."""
@@ -413,6 +459,37 @@ class Converter:
                 if name and isinstance(scale, (list, tuple)) and len(scale) == 3:
                     scales[name] = tuple(float(x) for x in scale)
             return scales
+        return {}
+
+    def _load_bone_info(self) -> dict:
+        """Read final world rotations/scales needed to restore face shape."""
+        for filename in ("KK_FinalBoneInfo.json", "KK_EditBoneInfo.json"):
+            path = self.source / filename
+            if not path.is_file():
+                continue
+            try:
+                data = json.loads(path.read_text(encoding="utf-8-sig"))
+            except json.JSONDecodeError:
+                continue
+            info = {}
+            for entry in data if isinstance(data, list) else []:
+                name = entry.get("boneName")
+                world_scale = entry.get("worldScale")
+                world_rotation = entry.get("worldRotation")
+                if not name:
+                    continue
+                world_position = entry.get("worldPosition")
+                if isinstance(world_scale, (list, tuple)) and len(world_scale) == 3:
+                    info[name] = {
+                        "worldScale": tuple(float(x) for x in world_scale),
+                        "worldRotation": tuple(float(x) for x in world_rotation)
+                        if isinstance(world_rotation, (list, tuple)) and len(world_rotation) == 4
+                        else None,
+                        "worldPosition": tuple(float(x) for x in world_position)
+                        if isinstance(world_position, (list, tuple)) and len(world_position) == 3
+                        else None,
+                    }
+            return info
         return {}
 
     def run(self):
@@ -441,7 +518,8 @@ class Converter:
         self.destination.mkdir(parents=True, exist_ok=False)
         rig = RigBuilder(base, outfit, self.a_pose, self.scale,
                          bone_scales=self._load_bone_scales(),
-                         face_shape=self.face_shape)
+                         face_shape=self.face_shape,
+                         bone_info=self._load_bone_info())
         missing = rig.missing_required()
         if missing:
             raise ValueError("骨骼映射缺少必要骨骼: " + ", ".join(missing))
@@ -458,12 +536,14 @@ class Converter:
         base_count = len(base.vertices)
         final.vertices = [rig.final_vertex(v) for v in base.vertices]
         final.vertices.extend(rig.final_vertex(v) for v in outfit.vertices)
+        self._load_character_tones()
 
         store = TextureStore(self.destination, source, outfit_dir,
                              int(re.match(r"Outfit\s+(\d+)", outfit_dir.name, re.I).group(1)),
                              apply_masks=self.apply_masks)
         self._add_geometry(final, base, 0, source, store)
         self._add_geometry(final, outfit, base_count, outfit_dir, store)
+        self._apply_character_tones(final)
         pruned_body_faces = _prune_hidden_body_arms(final, rig)
         self._add_morphs(final, base, rig, final.vertices)
         final.bones = rig.bones
@@ -490,6 +570,8 @@ class Converter:
             "face_shape_enabled": self.face_shape,
             "face_shape_bones": list(getattr(rig, "head_face_scale_bones", ())),
             "face_shape_scaled_vertices": int(getattr(rig, "head_face_scaled_vertices", 0)),
+            "skin_color": list(self.skin_color),
+            "eyebrow_color": list(self.eyebrow_color) if self.eyebrow_color else None,
             "source": str(source),
             "exporter_version": self.exporter_version,
             "append_rotation_bones": sum(1 for b in reloaded.bones if b.has_additional_rotate),
@@ -544,6 +626,17 @@ class Converter:
                 final.faces.append((offset + a, offset + b, offset + c))
         if cursor != len(model.faces):
             raise ValueError(f"材质面数与模型面数不一致 ({cursor} != {len(model.faces)})")
+
+    def _apply_character_tones(self, final):
+        """Apply the card's skin/eyebrow tones to the skin materials."""
+        for mat in final.materials:
+            name = mat.name.lower()
+            if name == "cf_m_face_00" or name.startswith("cf_m_body"):
+                r, g, b = self.skin_color
+                mat.diffuse = (r, g, b, mat.diffuse[3] if len(mat.diffuse) > 3 else 1.0)
+            elif name == "cf_m_mayuge_00" and self.eyebrow_color:
+                r, g, b = self.eyebrow_color
+                mat.diffuse = (r, g, b, mat.diffuse[3] if len(mat.diffuse) > 3 else 1.0)
 
     @staticmethod
     def _make_material(src, texture):
