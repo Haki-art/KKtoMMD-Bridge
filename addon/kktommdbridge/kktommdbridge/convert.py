@@ -290,7 +290,8 @@ def _fit_sphere(points):
 class TextureStore:
     """Resolve a material's PNG from the KKBP export and copy it into the PMX."""
 
-    def __init__(self, destination: Path, source_root: Path, outfit: Path, outfit_number: int):
+    def __init__(self, destination: Path, source_root: Path, outfit: Path, outfit_number: int,
+                 apply_masks: bool = True):
         self.destination = destination
         self.tex_dir = destination / "tex"
         self.tex_dir.mkdir(parents=True, exist_ok=False)
@@ -302,6 +303,7 @@ class TextureStore:
         self.outfit = outfit
         self.outfit_number = outfit_number
         self.masked: list[str] = []
+        self.apply_masks = bool(apply_masks)
         self.process_masks = bpy_available()
 
     def _entries(self, directory: Path):
@@ -348,19 +350,24 @@ class TextureStore:
         dest_name = f"{len(self.files):03d}_{safe}{chosen.suffix.lower() or '.png'}"
         dest = self.tex_dir / dest_name
         masks: list[Path] = []
-        if material == "cf_m_body":
-            # The game uses the outfit-specific coverage mask for the shared
-            # body texture.  Fall back to the generic mask for older exports.
-            for candidate in (self.source_root / f"cf_m_body_AM_{self.outfit_number:02d}.png",
-                              self.source_root / "cf_m_body_AM.png"):
-                if candidate.is_file():
-                    masks = [candidate]
-                    break
-        else:
-            m = folder / (material + "_AM.png")
-            if m.is_file():
-                masks = [m]
-        used_mask = apply_alpha_mask(chosen, dest, masks) if self.process_masks else False
+        if self.apply_masks:
+            if material == "cf_m_body":
+                # The game uses the outfit-specific coverage mask for the
+                # shared body texture.  Fall back to the generic mask for
+                # older exports.  Disabling this switch keeps the complete
+                # pre_light body texture instead of cutting holes where
+                # clothing covers it.
+                for candidate in (self.source_root / f"cf_m_body_AM_{self.outfit_number:02d}.png",
+                                  self.source_root / "cf_m_body_AM.png"):
+                    if candidate.is_file():
+                        masks = [candidate]
+                        break
+            else:
+                m = folder / (material + "_AM.png")
+                if m.is_file():
+                    masks = [m]
+        used_mask = (apply_alpha_mask(chosen, dest, masks)
+                     if self.process_masks and masks else False)
         if not used_mask:
             if not self.process_masks and masks:
                 self.warnings.append(f"未在 Blender 内运行，未应用透明遮罩: {material}")
@@ -374,13 +381,15 @@ class TextureStore:
 
 class Converter:
     def __init__(self, source: Path, destination: Path, outfit: int | None = -1,
-                 a_pose: float = 37.5, scale: float = 12.5, eye_default: bool = True):
+                 a_pose: float = 37.5, scale: float = 12.5, eye_default: bool = True,
+                 apply_masks: bool = True):
         self.source = source.resolve()
         self.destination = destination.resolve()
         self.outfit_number = outfit
         self.a_pose = float(a_pose)
         self.scale = float(scale)
         self.eye_default = bool(eye_default)
+        self.apply_masks = bool(apply_masks)
         self.warnings: list[str] = []
         self.report: dict = {}
         self.eye_fix_report: dict = {}
@@ -448,7 +457,9 @@ class Converter:
         final.vertices = [rig.final_vertex(v) for v in base.vertices]
         final.vertices.extend(rig.final_vertex(v) for v in outfit.vertices)
 
-        store = TextureStore(self.destination, source, outfit_dir, int(re.match(r"Outfit\s+(\d+)", outfit_dir.name, re.I).group(1)))
+        store = TextureStore(self.destination, source, outfit_dir,
+                             int(re.match(r"Outfit\s+(\d+)", outfit_dir.name, re.I).group(1)),
+                             apply_masks=self.apply_masks)
         self._add_geometry(final, base, 0, source, store)
         self._add_geometry(final, outfit, base_count, outfit_dir, store)
         pruned_body_faces = _prune_hidden_body_arms(final, rig)
@@ -487,6 +498,7 @@ class Converter:
             "warnings": self.warnings,
             "morphs": [m.name for m in reloaded.morphs],
             "textures_copied": len(final.textures),
+            "alpha_masks_enabled": self.apply_masks,
             "textures_with_alpha_masks": store.masked,
             "hidden_body_arm_faces_removed": pruned_body_faces,
             "texture_folder": "tex",

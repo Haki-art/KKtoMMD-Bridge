@@ -62,6 +62,10 @@ class KKTOMMD_Settings(bpy.types.PropertyGroup):
         name='匹配游戏默认眼形',
         default=True,
         description='把游戏“デフォルト”表情里的眼部开合比例烘焙到初始形态；同时补偿全部眼部形态键，避免其他表情闭眼过头')
+    apply_masks: BoolProperty(
+        name='应用透明遮罩',
+        default=True,
+        description='开启时按游戏 AM 遮罩裁掉被服装遮住的身体/衣物区域（防穿模）；关闭时使用 pre_light 完整贴图，不裁切透明遮罩')
     import_scene: BoolProperty(
         name='转换后在 Blender 中导入预览',
         default=True,
@@ -106,7 +110,7 @@ class KKTOMMD_OT_convert(bpy.types.Operator):
         try:
             path, report = Converter(
                 source, destination, outfit=p.outfit, a_pose=p.a_pose, scale=p.scale,
-                eye_default=p.eye_default
+                eye_default=p.eye_default, apply_masks=p.apply_masks
             ).run()
             p.result = str(path)
             p.summary = (f"{report['bones']} 根骨骼 · {report['morphs_count']} 个日文形态键 · "
@@ -233,6 +237,7 @@ class KKTOMMD_PT_panel(bpy.types.Panel):
         box.prop(p, 'a_pose', slider=True)
         box.prop(p, 'scale')
         box.prop(p, 'eye_default')
+        box.prop(p, 'apply_masks')
         box.prop(p, 'import_scene')
         box.prop(p, 'output', text='输出到')
         if not p.output.strip():
