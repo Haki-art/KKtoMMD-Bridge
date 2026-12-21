@@ -28,14 +28,14 @@ KKBP Exporter 是 Koikatsu 的 BepInEx 插件，原作者为 MediaMoots。需要
 
 ## 安装
 
-1. Blender 3.6–5.3 统一使用当前 Release 的传统插件包：在 `编辑 → 偏好设置 → 插件 → 安装` 中选择 `KKtoMMD_Bridge-1.15.0.zip`。
+1. Blender 3.6–5.3 统一使用当前 Release 的传统插件包：在 `编辑 → 偏好设置 → 插件 → 安装` 中选择 `KKtoMMD_Bridge-1.15.1.zip`。
 2. 启用 **KKtoMMD Bridge**。
 3. 安装并启用 MMD Tools：
    - Blender 3.6 使用 MMD Tools 2.10.2（传统插件）。
    - Blender 4.2+ 使用 MMD Tools 4.5.14 或更新版本（扩展）。如果之前启用过 MMD Tools 2.x，请先禁用/卸载旧版；插件会优先使用扩展版，并在检测到旧版 2.x 时自动切换。
 4. 如果 Blender 之前已经运行，请先完全退出再重新打开。
 
-> 从旧版本升级时直接安装 1.15.0 传统插件包即可。Blender 4.2+ 的扩展清单与构建脚本保留在源码中，但当前 Release 不发布扩展包。
+> 从旧版本升级时直接安装 1.15.1 传统插件包即可。Blender 4.2+ 的扩展清单与构建脚本保留在源码中，但当前 Release 不发布扩展包。
 
 ## 使用
 

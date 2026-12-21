@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "kktommdbridge"
-version = "1.15.0"
+version = "1.15.1"
 name = "KKtoMMD Bridge"
 tagline = "将 Koikatsu KKBP 导出角色转换为 MMD 标准 PMX"
 maintainer = "Haki-art <haki-art@users.noreply.github.com>"

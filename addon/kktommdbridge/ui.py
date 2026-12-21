@@ -399,7 +399,7 @@ class KKTOMMD_PT_panel(bpy.types.Panel):
                 box.label(text=f'已导入骨架：{p.armature.name}', icon='ARMATURE_DATA')
 
         box = layout.box()
-        box.label(text='转换内容', icon='DOPESHEET')
+        box.label(text='转换内容', icon='INFO')
         box.label(text='· 只保留 MMD 标准骨骼（删除全部 cf_* 杂骨）')
         box.label(text='· 骨骼指向按标准 PMX 参考模型设置')
         box.label(text='· T-pose → A-pose（默认 37.5°）')
