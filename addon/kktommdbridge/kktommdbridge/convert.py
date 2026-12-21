@@ -381,7 +381,7 @@ class TextureStore:
 
 class Converter:
     def __init__(self, source: Path, destination: Path, outfit: int | None = -1,
-                 a_pose: float = 37.5, scale: float = 12.5, eye_default: bool = True,
+                 a_pose: float = 37.5, scale: float = 12.5, eye_default: bool = False,
                  apply_masks: bool = True, face_shape: bool = True):
         self.source = source.resolve()
         self.destination = destination.resolve()
@@ -461,6 +461,25 @@ class Converter:
             return scales
         return {}
 
+    def _load_edit_info(self) -> dict:
+        """Read KKBP's EditBoneInfo rest-pose world matrices."""
+        for filename in ("KK_EditBoneInfo.json",):
+            path = self.source / filename
+            if not path.is_file():
+                continue
+            try:
+                data = json.loads(path.read_text(encoding="utf-8-sig"))
+            except json.JSONDecodeError:
+                continue
+            info = {}
+            for entry in data if isinstance(data, list) else []:
+                name = entry.get("boneName")
+                world = entry.get("worldTransform")
+                if name and isinstance(world, (list, tuple)) and len(world) == 16:
+                    info[name] = tuple(float(x) for x in world)
+            return info
+        return {}
+
     def _load_bone_info(self) -> dict:
         """Read final world rotations/scales needed to restore face shape."""
         for filename in ("KK_FinalBoneInfo.json", "KK_EditBoneInfo.json"):
@@ -519,7 +538,8 @@ class Converter:
         rig = RigBuilder(base, outfit, self.a_pose, self.scale,
                          bone_scales=self._load_bone_scales(),
                          face_shape=self.face_shape,
-                         bone_info=self._load_bone_info())
+                         bone_info=self._load_bone_info(),
+                         edit_bone_info=self._load_edit_info())
         missing = rig.missing_required()
         if missing:
             raise ValueError("骨骼映射缺少必要骨骼: " + ", ".join(missing))

@@ -18,8 +18,8 @@ KKBP Exporter 是 Koikatsu 的 BepInEx 插件，原作者为 MediaMoots。需要
 - 饰品栏头发额外保留头发骨骼链，并烘焙饰品根骨骼及 N_move 附件缩放
 - 设置 T-pose 到 A-pose、IK、骨骼局部轴和旋转付与
 - 生成 29 个日文形态键，并处理口型牙齿
-- 可匹配游戏默认眼形，并补偿全部眼部形态键，避免其他表情闭眼过头
-- 读取 `KK_FinalBoneInfo` 的世界缩放、世界旋转和最终关节位置，按完整父子层级烘焙脸型（含眼骨/眉骨旋转）
+- 默认保持源 PMX 的睁眼网格与法线；可选手动烘焙游戏默认眼形
+- 按 KKBP Importer 9.x 的方式还原脸型：`KK_EditBoneInfo` 骨骼休息矩阵 + `KK_FinalBoneInfo` 局部姿态缩放，使用 Armature 蒙皮逻辑烘焙
 - 脸部/身体读取角色卡 `skinMainColor`/`skinSubColor`，眉毛读取 `eyebrowColor`，避免脸部泛白
 - 保留透明脸部叠层材质，并按贴图 alpha 透明显示；不删除面片
 - 导入预览后自动清理 Custom Split Normals，避免脸部缩放异常发白
@@ -30,14 +30,14 @@ KKBP Exporter 是 Koikatsu 的 BepInEx 插件，原作者为 MediaMoots。需要
 
 ## 安装
 
-1. Blender 3.6–5.3 统一使用当前 Release 的传统插件包：在 `编辑 → 偏好设置 → 插件 → 安装` 中选择 `KKtoMMD_Bridge-1.16.0.zip`。
+1. Blender 3.6–5.3 统一使用当前 Release 的传统插件包：在 `编辑 → 偏好设置 → 插件 → 安装` 中选择 `KKtoMMD_Bridge-1.17.0.zip`。
 2. 启用 **KKtoMMD Bridge**。
 3. 安装并启用 MMD Tools：
    - Blender 3.6 使用 MMD Tools 2.10.2（传统插件）。
    - Blender 4.2+ 使用 MMD Tools 4.5.14 或更新版本（扩展）。如果之前启用过 MMD Tools 2.x，请先禁用/卸载旧版；插件会优先使用扩展版，并在检测到旧版 2.x 时自动切换。
 4. 如果 Blender 之前已经运行，请先完全退出再重新打开。
 
-> 从旧版本升级时直接安装 1.16.0 传统插件包即可。Blender 4.2+ 的扩展清单与构建脚本保留在源码中，但当前 Release 不发布扩展包。
+> 从旧版本升级时直接安装 1.17.0 传统插件包即可。Blender 4.2+ 的扩展清单与构建脚本保留在源码中，但当前 Release 不发布扩展包。
 
 ## 使用
 

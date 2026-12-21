@@ -298,12 +298,86 @@ def _rotation_scale_matrices(world_rotation, world_scale, global_scale):
     return tuple(tuple(row) for row in a), tuple(tuple(row) for row in n)
 
 
+def _mat4_identity():
+    return ((1.0, 0.0, 0.0, 0.0),
+            (0.0, 1.0, 0.0, 0.0),
+            (0.0, 0.0, 1.0, 0.0),
+            (0.0, 0.0, 0.0, 1.0))
+
+
+def _mat4_mul(a, b):
+    return tuple(
+        tuple(sum(a[row][k] * b[k][col] for k in range(4)) for col in range(4))
+        for row in range(4)
+    )
+
+
+def _mat4_scale(scale):
+    return ((float(scale[0]), 0.0, 0.0, 0.0),
+            (0.0, float(scale[1]), 0.0, 0.0),
+            (0.0, 0.0, float(scale[2]), 0.0),
+            (0.0, 0.0, 0.0, 1.0))
+
+
+def _mat4_rigid_inverse(m):
+    # KKBP EditBoneInfo rest matrices are orthonormal (scale is applied later
+    # as the pose bone scale), so inverse = transpose rotation + -R^T t.
+    r = ((m[0][0], m[1][0], m[2][0]),
+         (m[0][1], m[1][1], m[2][1]),
+         (m[0][2], m[1][2], m[2][2]))
+    t = (m[0][3], m[1][3], m[2][3])
+    bt = tuple(-sum(r[i][k] * t[k] for k in range(3)) for i in range(3))
+    return ((r[0][0], r[0][1], r[0][2], bt[0]),
+            (r[1][0], r[1][1], r[1][2], bt[1]),
+            (r[2][0], r[2][1], r[2][2], bt[2]),
+            (0.0, 0.0, 0.0, 1.0))
+
+
+def _mat4_axis_swap(m):
+    # Same (x, z, y) conversion used by the PMX bridge for game/Blender
+    # positions.  Conjugating a transform maps between the Z-up edit rig and
+    # the Y-up PMX source mesh.
+    order = (0, 2, 1, 3)
+    return tuple(
+        tuple(m[order[row]][order[col]] for col in range(4))
+        for row in range(4)
+    )
+
+
+def _mat4_edit(e):
+    return ((e[0], e[1], e[2], e[3]),
+            (e[4], e[5], e[6], e[7]),
+            (e[8], e[9], e[10], e[11]),
+            (e[12], e[13], e[14], e[15]))
+
+
+def _cofactor3(a):
+    return (
+        (a[1][1] * a[2][2] - a[1][2] * a[2][1],
+         -(a[1][0] * a[2][2] - a[1][2] * a[2][0]),
+         a[1][0] * a[2][1] - a[1][1] * a[2][0]),
+        (-(a[0][1] * a[2][2] - a[0][2] * a[2][1]),
+         a[0][0] * a[2][2] - a[0][2] * a[2][0],
+         -(a[0][0] * a[2][1] - a[0][1] * a[2][0])),
+        (a[0][1] * a[1][2] - a[0][2] * a[1][1],
+         -(a[0][0] * a[1][2] - a[0][2] * a[1][0]),
+         a[0][0] * a[1][1] - a[0][1] * a[1][0]),
+    )
+
+
+def _mat3_from_affine(m):
+    return ((m[0][0], m[0][1], m[0][2]),
+            (m[1][0], m[1][1], m[1][2]),
+            (m[2][0], m[2][1], m[2][2]))
+
+
 class RigBuilder:
     """Transform the T-pose KKBP rig and PMX vertices into an MMD A-pose rig."""
 
     def __init__(self, base: pmx.Model, outfit: pmx.Model | None, angle: float = 37.5,
                  scale: float = 12.5, bone_scales: dict | None = None,
-                 face_shape: bool = True, bone_info: dict | None = None):
+                 face_shape: bool = True, bone_info: dict | None = None,
+                 edit_bone_info: dict | None = None):
         self.base = base
         self.outfit = outfit
         self.models = [base] + ([outfit] if outfit is not None else [])
@@ -311,6 +385,7 @@ class RigBuilder:
         self.scale = float(scale)
         self.bone_scales = bone_scales or {}
         self.bone_info = bone_info or {}
+        self.edit_bone_info = edit_bone_info or {}
         self.face_shape = bool(face_shape)
         if self.angle < 0 or self.angle > math.radians(75):
             raise ValueError("A-pose angle must be between 0 and 75 degrees")
@@ -318,8 +393,11 @@ class RigBuilder:
         self.source_bones = base.bones
         self._build_children()
         self._find_accessory_hair_bones()
-        self._apply_head_face_scale_world()
-        self._apply_accessory_hair_scale()
+        if self.edit_bone_info:
+            self._apply_kkbp_pose()
+        else:
+            self._apply_head_face_scale_world()
+            self._apply_accessory_hair_scale()
         self._build_arm_chains()
         self._apply_apose()
         self._build_keep_set()
@@ -536,6 +614,162 @@ class RigBuilder:
                 continue
             b = self.source_bones[i]
             b.position = scaled_point(tuple(b.position), tr)
+
+    def _apply_kkbp_pose(self):
+        """Replicate KKBP Importer's pose-scale bake.
+
+        KKBP Importer imports the source PMX, sets edit-bone rest matrices from
+        ``KK_EditBoneInfo.json``, assigns the local ``scale`` values from
+        ``KK_FinalBoneInfo.json`` to the pose bones and then calls
+        ``apply_pose_as_rest_pose_plus``.  The resulting mesh is the actual
+        game face/body.  This method performs exactly the same affine skinning
+        in the converter (without requiring Blender).
+        """
+        self.head_face_transforms = {}
+        self.head_face_linear = {}
+        self.head_face_scale_bones = []
+        self.head_face_scaled_vertices = 0
+        self.pose_linear = {}
+        if not self.face_shape:
+            # Preserve the historical raw-mesh mode, but still scale
+            # accessory hair roots as the old fallback did.
+            self._apply_accessory_hair_scale()
+            return
+
+        rest = {}
+        for i, bone in enumerate(self.source_bones):
+            world = self.edit_bone_info.get(bone.name)
+            if world:
+                rest[i] = _mat4_edit(world)
+        if not rest:
+            self._apply_head_face_scale_world()
+            self._apply_accessory_hair_scale()
+            return
+
+        rest_inv = {i: _mat4_rigid_inverse(m) for i, m in rest.items()}
+        scales = {name: tuple(float(x) for x in scale)
+                  for name, scale in self.bone_scales.items()}
+        # KKBP Importer applies the global height scale too, but this bridge
+        # normalises the whole character to its own MMD scale.  Cancel the
+        # uniform cf_n_height scale so the body/head proportions stay equal to
+        # the reference import.
+        if "cf_n_height" in scales:
+            scales["cf_n_height"] = (1.0, 1.0, 1.0)
+
+        pose = {}
+        visiting = set()
+
+        def get_pose(i):
+            if i in pose:
+                return pose[i]
+            if i in visiting:
+                raise ValueError(f"骨骼层级存在循环: {self.source_bones[i].name}")
+            visiting.add(i)
+            scale = scales.get(self.source_bones[i].name, (1.0, 1.0, 1.0))
+            basis = _mat4_scale(scale)
+            parent = self.source_bones[i].parent
+            if parent >= 0 and parent != i and parent in rest:
+                if parent not in rest_inv:
+                    rest_inv[parent] = _mat4_rigid_inverse(rest[parent])
+                result = _mat4_mul(get_pose(parent),
+                                   _mat4_mul(rest_inv[parent],
+                                             _mat4_mul(rest[i], basis)))
+            else:
+                result = _mat4_mul(rest[i], basis)
+            visiting.discard(i)
+            pose[i] = result
+            return result
+
+        transforms = {}
+        for i in range(len(self.source_bones)):
+            if i not in rest:
+                continue
+            pose_m = get_pose(i)
+            t_z = _mat4_mul(pose_m, rest_inv[i])
+            # T_pmx = P * T_z * P, where P swaps Y/Z.
+            t_pmx = _mat4_axis_swap(t_z)
+            a = _mat3_from_affine(t_pmx)
+            transforms[i] = (a, (t_pmx[0][3], t_pmx[1][3], t_pmx[2][3]),
+                             _cofactor3(a))
+            if max(abs(a[r][c] - (1.0 if r == c else 0.0))
+                   for r in range(3) for c in range(3)) > 1e-7:
+                self.pose_linear[i] = a
+                name = self.source_bones[i].name
+                if name.startswith("cf_") and self._is_head_descendant(i):
+                    self.head_face_scale_bones.append(name)
+                    self.head_face_linear[i] = a
+
+        if not transforms:
+            return
+        # Every bone's final head position, already in the same PMX space as
+        # the vertices (P * pose * P).
+        for i, bone in enumerate(self.source_bones):
+            if i not in pose:
+                continue
+            m = _mat4_axis_swap(pose[i])
+            bone.position = (m[0][3], m[1][3], m[2][3])
+
+        for model in self.models:
+            for v in model.vertices:
+                pairs = v.normalized()
+                if not pairs:
+                    continue
+                p0 = tuple(v.co)
+                n0 = tuple(v.normal)
+                p = [0.0, 0.0, 0.0]
+                n = [0.0, 0.0, 0.0]
+                total = 0.0
+                for bi, weight in pairs:
+                    if weight <= 1e-8:
+                        continue
+                    total += weight
+                    tr = transforms.get(bi)
+                    if tr is None:
+                        pp = p0
+                        nn = n0
+                    else:
+                        a, t, nmat = tr
+                        q = _mat3_vec(a, p0)
+                        pp = (q[0] + t[0], q[1] + t[1], q[2] + t[2])
+                        nn = _mat3_vec(nmat, n0)
+                    p[0] += weight * pp[0]
+                    p[1] += weight * pp[1]
+                    p[2] += weight * pp[2]
+                    n[0] += weight * nn[0]
+                    n[1] += weight * nn[1]
+                    n[2] += weight * nn[2]
+                if total <= 1e-9:
+                    continue
+                v.co = (p[0] / total, p[1] / total, p[2] / total)
+                length = math.sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2])
+                if length > 1e-12:
+                    v.normal = (n[0] / length, n[1] / length, n[2] / length)
+                self.head_face_scaled_vertices += 1
+
+        # Keep the old report field useful: accessory hair roots are baked by
+        # the same pose pass now.
+        roots = getattr(self, "accessory_hair_roots", ())
+        self.accessory_hair_scale_roots = [
+            f"{self.source_bones[i].name} x "
+            f"{scales.get(self.source_bones[i].name, (1.0, 1.0, 1.0))[0]:.3g}*"
+            f"{scales.get(self.source_bones[i].name, (1.0, 1.0, 1.0))[1]:.3g}*"
+            f"{scales.get(self.source_bones[i].name, (1.0, 1.0, 1.0))[2]:.3g}"
+            for i in roots
+        ]
+
+    def _is_head_descendant(self, index):
+        head = self.by_name.get("cf_s_head")
+        if head is None:
+            return False
+        j = index
+        while j >= 0:
+            if j == head:
+                return True
+            parent = self.source_bones[j].parent
+            if parent < 0 or parent == j:
+                break
+            j = parent
+        return False
 
     def _apply_head_face_scale_world(self):
         """Bake game face shape using FinalBoneInfo world rotations.
@@ -772,7 +1006,7 @@ class RigBuilder:
         # Face morph targets in the game are stored in the same rest space as
         # the base mesh and are then affected by the face bone scales.  Apply
         # the linear part of those skin transforms before the arm A-pose.
-        face = getattr(self, "head_face_linear", {})
+        face = getattr(self, "pose_linear", None) or getattr(self, "head_face_linear", {})
         if face:
             scaled = [0.0, 0.0, 0.0]
             total = 0.0

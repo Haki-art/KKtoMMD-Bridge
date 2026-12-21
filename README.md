@@ -23,8 +23,9 @@ KKBP Exporter 是 Koikatsu 的 BepInEx 插件，原作者为 MediaMoots。需要
 - 标准骨骼指向、局部轴、IK、扭转辅助骨和肩部辅助骨按参考 PMX 设置
 - T-pose 转换为 A-pose，默认手臂角度 37.5°
 - 保留 VMD 使用的主骨骼，可播放含 `両目/左目/右目` 的动作
-- 可通过“匹配游戏默认眼形”读取 `KK_BlendShapeInfo.json` 的“デフォルト”眼部开合，烘焙到初始形态，并反向补偿所有眼部形态键，避免眨眼或表情闭眼过头
-- 可通过“应用游戏脸型缩放”把 `KK_FinalBoneInfo.json` 中头部/脸部骨骼的 **世界缩放、世界旋转和最终关节位置**完整烘焙到网格（不再只读 `scale` 的 x/y/z 分量），包含转动过的眼骨/眉骨和父子缩放层级；也可关闭以保留 KKBP 原始脸型
+- 默认保持 KKBP 原始睁眼网格和源 PMX 法线，与 MMD Tools / KKBP Importer 直接导入一致；需要时可手动开启“匹配游戏默认眼形”或“清理自定义拆分法向”
+- **脸型/体型按 KKBP Importer 9.x 的导入方式还原**：先用 `KK_EditBoneInfo.json` 恢复骨骼休息矩阵，再把 `KK_FinalBoneInfo.json` 的 **局部 `scale`** 作为姿态骨骼缩放，最后按 Armature 蒙皮烘焙。不是拿 `FinalBoneInfo` 的世界缩放/旋转另算一套
+- 验证时用 MMD Tools 导入源 PMX、套用同一组 Edit/Final 骨骼矩阵与姿态缩放生成独立参考网格；圣娅/美代的脸部包围盒和轮廓与 KKBP Importer 参考一致
 - 保留游戏专用的透明脸部叠层材质（如 `mf_m_primmaterial`），按贴图 alpha 透明显示，不删除面片
 - 导入预览时会自动清理 MMD Tools 的 Custom Split Normals，避免应用脸型缩放后的异常发白和材质渲染错误
 - 头发/服装等材质保持 MMD 中性默认值（反射 0/0/0、环境色 0.5/0.5/0.5）；脸部、身体和眉毛会读取角色卡中的 `skinMainColor`/`skinSubColor`、`eyebrowColor`，避免脸部泛白
@@ -37,7 +38,7 @@ KKBP Exporter 是 Koikatsu 的 BepInEx 插件，原作者为 MediaMoots。需要
 ## 使用环境
 
 - **Blender 3.6 LTS – 5.3**
-  - 当前 Release 统一提供传统插件包 `KKtoMMD_Bridge-1.16.0.zip`，3.6–5.3 均可安装
+  - 当前 Release 统一提供传统插件包 `KKtoMMD_Bridge-1.17.0.zip`，3.6–5.3 均可安装
 - **MMD Tools**
   - Blender 3.6：MMD Tools 2.10.2（传统插件）
   - Blender 4.2 – 5.3：MMD Tools 4.5.14 或更新版本（扩展）
@@ -49,7 +50,7 @@ KKBP Exporter 是 Koikatsu 的 BepInEx 插件，原作者为 MediaMoots。需要
 
 ## 安装与使用
 
-1. 从 [Releases](https://github.com/Haki-art/KKtoMMD-Bridge/releases/) 下载 `KKtoMMD_Bridge-1.16.0.zip`。
+1. 从 [Releases](https://github.com/Haki-art/KKtoMMD-Bridge/releases/) 下载 `KKtoMMD_Bridge-1.17.0.zip`。
 2. 在 `编辑 → 偏好设置 → 插件 → 安装` 中选择该 ZIP，并启用 **KKtoMMD Bridge**；Blender 3.6–5.3 均使用这一传统安装方式。
 3. 安装并启用 **MMD Tools**（3.6 用 2.10.2；4.2+ 用 4.5.14+）。
 4. 在 3D 视图按 `N`，打开 **KKtoMMD Bridge** 标签页。

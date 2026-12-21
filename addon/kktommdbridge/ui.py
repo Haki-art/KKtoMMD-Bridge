@@ -196,8 +196,8 @@ class KKTOMMD_Settings(bpy.types.PropertyGroup):
         description='PMX 单位比例；12.5 时约 1.6m 高的角色为 20 个 MMD 单位')
     eye_default: BoolProperty(
         name='匹配游戏默认眼形',
-        default=True,
-        description='把游戏“デフォルト”表情里的眼部开合比例烘焙到初始形态；同时补偿全部眼部形态键，避免其他表情闭眼过头')
+        default=False,
+        description='默认保持 KKBP 原始睁眼网格，与 MMD Tools / KKBP Importer 直接导入一致；需要额外烘焙“デフォルト”眼部开合时再开启')
     apply_masks: BoolProperty(
         name='应用透明遮罩',
         default=True,
@@ -205,11 +205,11 @@ class KKTOMMD_Settings(bpy.types.PropertyGroup):
     face_shape: BoolProperty(
         name='应用游戏脸型缩放',
         default=True,
-        description='把 KK_FinalBoneInfo 中的头部/脸部骨骼缩放烘焙到模型，匹配游戏脸型；关闭则使用 KKBP 原始脸型')
+        description='按 KKBP Importer 相同的逻辑读取 KK_EditBoneInfo 骨骼矩阵和 KK_FinalBoneInfo 局部姿态缩放，烘焙游戏脸型/体型；关闭则使用源 PMX 原始网格')
     clean_custom_normals: BoolProperty(
         name='清理自定义拆分法向',
-        default=True,
-        description='导入预览后删除 MMD Tools 的 Custom Split Normals，避免脸部缩放过后的异常发白和材质渲染错误')
+        default=False,
+        description='可选：导入预览后删除 MMD Tools 的 Custom Split Normals；默认保留源 PMX 法线，与 KKBP Importer 导入一致')
     import_scene: BoolProperty(
         name='转换后在 Blender 中导入预览',
         default=True,
