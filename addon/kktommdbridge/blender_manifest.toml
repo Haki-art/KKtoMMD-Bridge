@@ -1,0 +1,29 @@
+schema_version = "1.0.0"
+
+id = "kktommdbridge"
+version = "1.14.0"
+name = "KKtoMMD Bridge"
+tagline = "将 Koikatsu KKBP 导出角色转换为 MMD 标准 PMX"
+maintainer = "Haki-art <haki-art@users.noreply.github.com>"
+type = "add-on"
+
+website = "https://github.com/Haki-art/KKtoMMD-Bridge"
+
+tags = [
+  "Import-Export",
+  "Mesh",
+]
+
+blender_version_min = "4.2.0"
+
+license = ["SPDX:MIT"]
+
+[permissions]
+files = "Read KKBP folders and write PMX, textures, and report files"
+
+[build]
+paths_exclude_pattern = [
+  "__pycache__/",
+  "*.pyc",
+  ".git/",
+]

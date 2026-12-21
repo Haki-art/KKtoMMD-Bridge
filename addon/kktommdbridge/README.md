@@ -1,6 +1,6 @@
 # KKtoMMD Bridge
 
-KKtoMMD Bridge 是一个 Blender 3.6 插件，用于把 Koikatsu KKBP Exporter 导出的角色目录转换为 MMD 可用的 PMX，并在 Blender 中自动导入预览。
+KKtoMMD Bridge 是一个 Blender 3.6–5.3 插件，用于把 Koikatsu KKBP Exporter 导出的角色目录转换为 MMD 可用的 PMX，并在 Blender 中自动导入预览。
 
 ## 前置依赖（必须安装 KKBP）
 
@@ -26,11 +26,16 @@ KKBP Exporter 是 Koikatsu 的 BepInEx 插件，原作者为 MediaMoots。需要
 
 ## 安装
 
-1. 打开 Blender 3.6。
-2. 进入 `编辑 → 偏好设置 → 插件`。
-3. 通过右上角的 `安装...` 选择 `KKtoMMD_Bridge-*.zip`。
-4. 启用 **KKtoMMD Bridge**。
-5. 如果 Blender 之前已经运行，请先完全退出再重新打开。
+1. 选择与 Blender 版本匹配的包：
+   - **Blender 3.6**：在 `编辑 → 偏好设置 → 插件 → 安装` 中选择 `KKtoMMD_Bridge-1.14.0.zip`。
+   - **Blender 4.2 – 5.3**：在 `编辑 → 偏好设置 → 扩展 → 从磁盘安装` 中选择 `KKtoMMD_Bridge-1.14.0-blender42plus.zip`。
+2. 启用 **KKtoMMD Bridge**。
+3. 安装并启用 MMD Tools：
+   - Blender 3.6 使用 MMD Tools 2.10.2（传统插件）。
+   - Blender 4.2+ 使用 MMD Tools 4.5.14 或更新版本（扩展）。如果之前启用过 MMD Tools 2.x，请先禁用/卸载旧版；插件会优先使用扩展版，并在检测到旧版 2.x 时自动切换。
+4. 如果 Blender 之前已经运行，请先完全退出再重新打开。
+
+> 从 1.13 或更早的传统插件升级到扩展包时，请先禁用/卸载旧版，避免两个版本同时注册相同面板和操作符。传统插件包在 Blender 4.5 / 5.3 中也可以继续使用。
 
 ## 使用
 
@@ -44,7 +49,7 @@ KKBP Exporter 是 Koikatsu 的 BepInEx 插件，原作者为 MediaMoots。需要
 - 不生成物理刚体和关节。
 - 除饰品栏头发外，裙摆、胸部和其他配饰仍没有独立骨骼。
 - 不包含 VMD 导入功能。
-- Blender 4.x 未作为正式验证环境。
+- Blender 4.0/4.1 可使用传统插件包，但不在当前 MMD Tools 4.5 扩展的预览导入支持范围内。
 
 版本更新、更新说明和 ZIP 下载见 GitHub Releases：
 

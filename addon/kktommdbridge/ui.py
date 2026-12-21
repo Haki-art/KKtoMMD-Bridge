@@ -18,17 +18,153 @@ def _abs(path_value: str) -> Path:
 
 
 def _has_mmd_tools() -> bool:
-    return hasattr(bpy.types.Object, 'mmd_type') and hasattr(bpy.ops, 'mmd_tools')
+    try:
+        return hasattr(bpy.types.Object, 'mmd_type') and hasattr(bpy.ops, 'mmd_tools')
+    except Exception:
+        return False
+
+
+def _legacy_mmd_tools_installed() -> bool:
+    try:
+        for scripts in bpy.utils.script_paths():
+            if (Path(scripts) / 'addons' / 'mmd_tools').is_dir():
+                return True
+    except Exception:
+        pass
+    return False
+
+
+def _mmd_tools_extension_candidates() -> list[str]:
+    """Return installed Blender 4.2+ extension module ids for MMD Tools."""
+    candidates: list[str] = []
+    try:
+        preferences = bpy.context.preferences
+        extensions = getattr(preferences, 'extensions', None)
+        repos = getattr(extensions, 'repos', None) or []
+        for repo in repos:
+            if not getattr(repo, 'enabled', True):
+                continue
+            module = (getattr(repo, 'module', '') or '').strip()
+            directory = getattr(repo, 'directory', '') or ''
+            if not module or not directory:
+                continue
+            if not (Path(directory) / 'mmd_tools').is_dir():
+                continue
+            prefix = module if module.startswith('bl_ext.') else 'bl_ext.' + module
+            candidates.append(prefix + '.mmd_tools')
+    except Exception:
+        pass
+    return candidates
+
+
+def _mmd_tools_enable_candidates() -> list[str]:
+    """Return installed module ids for extension and legacy installs.
+
+    Extension candidates come first.  Blender 4.2+ can still have an old
+    legacy MMD Tools 2.x copy in its user scripts folder; that version is not
+    compatible with Blender 4.2 materials, while the extension version is.
+    """
+    candidates = _mmd_tools_extension_candidates()
+    if _legacy_mmd_tools_installed():
+        # Blender 3.6, 4.0/4.1, and older legacy installs.
+        candidates.append('mmd_tools')
+
+    result: list[str] = []
+    for module in candidates:
+        if module not in result:
+            result.append(module)
+    return result
+
+
+def _enabled_legacy_mmd_tools() -> bool:
+    try:
+        return 'mmd_tools' in bpy.context.preferences.addons
+    except Exception:
+        return False
+
+
+def _mmd_tools_import_is_modern() -> bool:
+    properties = _operator_property_names(bpy.ops.mmd_tools.import_model)
+    return bool(properties and 'fix_ik_links' in properties)
 
 
 def _ensure_mmd_tools() -> bool:
     if _has_mmd_tools():
-        return True
-    try:
-        bpy.ops.preferences.addon_enable(module='mmd_tools')
-    except Exception:
-        pass
+        # Blender 4.2+ cannot use MMD Tools 2.10's shader integration.  If an
+        # old legacy copy is enabled while a 4.2+ extension is installed,
+        # switch to the extension automatically.
+        try:
+            blender_42_plus = tuple(bpy.app.version[:2]) >= (4, 2)
+        except Exception:
+            blender_42_plus = False
+        if blender_42_plus and _enabled_legacy_mmd_tools() and not _mmd_tools_import_is_modern():
+            extensions = _mmd_tools_extension_candidates()
+            if extensions:
+                try:
+                    bpy.ops.preferences.addon_disable(module='mmd_tools')
+                except Exception:
+                    pass
+                for module in extensions:
+                    try:
+                        bpy.ops.preferences.addon_enable(module=module)
+                    except Exception:
+                        continue
+                    if _has_mmd_tools():
+                        return True
+                # Restore the legacy copy if the extension could not load.
+                try:
+                    bpy.ops.preferences.addon_enable(module='mmd_tools')
+                except Exception:
+                    pass
+        return _has_mmd_tools()
+
+    for module in _mmd_tools_enable_candidates():
+        try:
+            bpy.ops.preferences.addon_enable(module=module)
+        except Exception:
+            continue
+        if _has_mmd_tools():
+            return True
     return _has_mmd_tools()
+
+
+def _operator_property_names(operator) -> set[str] | None:
+    try:
+        return {prop.identifier for prop in operator.get_rna_type().properties}
+    except Exception:
+        return None
+
+
+def _mmd_import_kwargs(path: Path, scale: float) -> dict:
+    """Build import_model arguments compatible with MMD Tools 2.x and 4.x.
+
+    MMD Tools 2.10 spells the IK option ``fix_IK_links`` while newer versions
+    spell it ``fix_ik_links``.  Older releases can also lack newer options, so
+    filter by the operator's actual RNA properties instead of hard-coding one
+    version.
+    """
+    kwargs = {
+        'filepath': str(path),
+        'scale': scale,
+        'types': {'MESH', 'ARMATURE', 'MORPHS', 'DISPLAY'},
+        'clean_model': False,
+        'remove_doubles': False,
+        'rename_bones': False,
+        'ik_loop_factor': 1,
+        'log_level': 'ERROR',
+    }
+    properties = _operator_property_names(bpy.ops.mmd_tools.import_model)
+    if properties is None:
+        # Legacy fallback: Blender 3.6 / MMD Tools 2.x.
+        kwargs['fix_IK_links'] = True
+        return kwargs
+
+    kwargs = {key: value for key, value in kwargs.items() if key in properties}
+    for fix_name in ('fix_ik_links', 'fix_IK_links'):
+        if fix_name in properties:
+            kwargs[fix_name] = True
+            break
+    return kwargs
 
 
 class KKTOMMD_Settings(bpy.types.PropertyGroup):
@@ -149,15 +285,7 @@ class KKTOMMD_OT_convert(bpy.types.Operator):
         bpy.ops.object.select_all(action='DESELECT')
         try:
             result = bpy.ops.mmd_tools.import_model(
-                filepath=str(path),
-                scale=1.0 / max(p.scale, 0.001),
-                types={'MESH', 'ARMATURE', 'MORPHS', 'DISPLAY'},
-                clean_model=False,
-                remove_doubles=False,
-                rename_bones=False,
-                fix_IK_links=True,
-                ik_loop_factor=1,
-                log_level='ERROR',
+                **_mmd_import_kwargs(path, 1.0 / max(p.scale, 0.001))
             )
         except Exception as exc:
             traceback.print_exc()
@@ -250,6 +378,7 @@ class KKTOMMD_PT_panel(bpy.types.Panel):
         if not _has_mmd_tools():
             warn = layout.box()
             warn.label(text='MMD Tools 尚未启用', icon='INFO')
+            warn.label(text='Blender 4.2+ 用 MMD Tools 4.5+ 扩展；3.6 用 2.10.2', icon='NONE')
             warn.label(text='转换时会尝试自动启用；失败仍会生成 PMX', icon='NONE')
 
         if p.summary:
@@ -272,7 +401,7 @@ class KKTOMMD_PT_panel(bpy.types.Panel):
         box.label(text='· 日文形态键：まばたき、あいうえお 等')
         box.label(text='· 贴图复制与服装透明遮罩')
         box.label(text='转换完成后即可将 model.pmx 直接拖入 MMD', icon='INFO')
-        layout.label(text=f'KKtoMMD Bridge {CORE_VERSION} · Blender 3.6+')
+        layout.label(text=f'KKtoMMD Bridge {CORE_VERSION} · Blender 3.6–5.3')
 
 
 classes = (KKTOMMD_Settings, KKTOMMD_OT_convert, KKTOMMD_OT_open_folder, KKTOMMD_PT_panel)

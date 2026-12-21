@@ -33,18 +33,30 @@ KKBP Exporter 是 Koikatsu 的 BepInEx 插件，原作者为 MediaMoots。需要
 
 ## 使用环境
 
-- Blender 3.6
-- MMD Tools 2.10.2
+- **Blender 3.6 LTS – 5.3**
+  - 3.6 LTS 使用传统插件包 `KKtoMMD_Bridge-1.14.0.zip`
+  - 4.2 LTS – 5.3 推荐使用扩展包 `KKtoMMD_Bridge-1.14.0-blender42plus.zip`
+  - 传统插件包在 4.5 / 5.3 中也能安装；扩展包不能安装到 3.6
+- **MMD Tools**
+  - Blender 3.6：MMD Tools 2.10.2（传统插件）
+  - Blender 4.2 – 5.3：MMD Tools 4.5.14 或更新版本（扩展）
+  - 插件会自动尝试启用已安装的传统版或扩展版 MMD Tools
 - [KKBP Exporter](https://gitgoon.dev/kkbp-dev/KKBP_Exporter) 5.00（游戏侧必需插件）
 - 已在实际 MMD 9.32 中验证 PMX 和 VMD 载入
 
+已测试：Blender 3.6.9 + MMD Tools 2.10.2；Blender 4.2.0 / 4.5.18 / 5.3.1 + MMD Tools 4.5.14。Blender 4.2+ 如果之前启用过 MMD Tools 2.x，请先禁用/卸载旧版，再启用 4.5.14 扩展；插件也会优先使用已安装的扩展版，并在检测到旧版 2.x 时自动切换。Blender 4.0/4.1 不属于当前 MMD Tools 4.5 扩展的支持范围；如需在这些旧版本中使用预览导入，请使用兼容的旧版 MMD Tools，或关闭“转换后在 Blender 中导入预览”。
+
 ## 安装与使用
 
-1. 从 [Releases](https://github.com/Haki-art/KKtoMMD-Bridge/releases/) 下载最新的 `KKtoMMD_Bridge-*.zip`。
-2. 在 Blender 3.6 的 `编辑 → 偏好设置 → 插件` 中安装该 ZIP，并启用 **KKtoMMD Bridge**。
-3. 在 3D 视图按 `N`，打开 **KKtoMMD Bridge** 标签页。
-4. 选择 KKBP 导出的角色根目录，点击转换。
-5. 输出默认生成在导出目录旁的 `KKtoMMD_Bridge_Output` 下；也可以指定其他输出目录。
+1. 从 [Releases](https://github.com/Haki-art/KKtoMMD-Bridge/releases/) 下载对应版本的 ZIP。
+2. 安装插件：
+   - **Blender 3.6**（以及使用传统插件安装方式）：`编辑 → 偏好设置 → 插件 → 安装`，选择 `KKtoMMD_Bridge-1.14.0.zip`。
+   - **Blender 4.2 – 5.3**：`编辑 → 偏好设置 → 扩展 → 从磁盘安装`，选择 `KKtoMMD_Bridge-1.14.0-blender42plus.zip`。
+   - 如果你已经安装了 1.13 或更早的传统插件，请先禁用/卸载旧版再安装扩展包，避免两个版本同时注册相同面板和操作符。
+3. 安装并启用 **MMD Tools**（3.6 用 2.10.2；4.2+ 用 4.5.14+）。
+4. 在 3D 视图按 `N`，打开 **KKtoMMD Bridge** 标签页。
+5. 选择 KKBP 导出的角色根目录，点击转换。
+6. 输出默认生成在导出目录旁的 `KKtoMMD_Bridge_Output` 下；也可以指定其他输出目录。
 
 转换结果包含 `model.pmx`、`tex/` 和 `report.json`。生成的 `model.pmx` 可以直接拖入 MMD。
 
@@ -52,7 +64,9 @@ KKBP Exporter 是 Koikatsu 的 BepInEx 插件，原作者为 MediaMoots。需要
 
 - `kktommdbridge/`：不依赖 Blender 的 PMX 读取、骨骼映射和转换核心
 - `addon/kktommdbridge/`：Blender 插件本体
+  - `blender_manifest.toml`：Blender 4.2+ 扩展清单
 - `tools/`：开发和验证脚本
+  - `build_addon_packages.py`：同时生成传统插件包与扩展包
 - `README.md`：项目说明
 
 ## 已知限制
@@ -60,5 +74,5 @@ KKBP Exporter 是 Koikatsu 的 BepInEx 插件，原作者为 MediaMoots。需要
 - 不生成物理刚体和关节。
 - 除饰品栏头发外，裙摆、胸部和其他配饰仍没有独立骨骼，权重会合并到最近的 MMD 标准骨。
 - 不包含 VMD 导入功能；VMD 仅用于验证模型兼容性。
-- Blender 4.x 未作为正式验证环境。
+- Blender 4.0/4.1 可以使用传统插件包进行转换，但不在本版本 MMD Tools 4.5 扩展的预览导入支持范围内。
 - 使用 KKBP 的 `pre_light` 贴图时，不同角色的明暗细节可能略有差异。
