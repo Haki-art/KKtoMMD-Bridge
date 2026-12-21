@@ -315,25 +315,46 @@ class RigBuilder:
         self.accessory_hair_names = {self.source_bones[i].name for i in bones}
 
     def _apply_accessory_hair_scale(self):
-        """Bake accessory-root scale into hair vertices and descendant bones.
+        """Bake accessory-root scale into hair/accessory vertices and joints.
 
         Source hair geometry is stored in the accessory's unscaled local
-        space, while the game scales it at the root (for example 00 Miyo_hair
-        has scale 0.202).  PMX cannot represent that scale, so without this
-        pass the hair is exported several times too large.
+        space, while the game scales it at the accessory roots.  The effective
+        scale is the product of the hair root and its Koikatsu accessory
+        N_move parent(s); for example Miyo is ``0.202 * 0.91`` while Rio's
+        hair is ``1.13`` and the halo is ``1.32``.  PMX cannot represent that
+        scale, so without this pass accessories are exported at the wrong
+        size (and Miyo's hair is several times too large).
         """
         self.accessory_hair_scale_roots = []
         for root in getattr(self, "accessory_hair_roots", []):
             root_name = self.source_bones[root].name
-            scale = self.bone_scales.get(root_name)
-            if not scale or max(abs(s - 1.0) for s in scale) < 1e-4:
+            scale = [1.0, 1.0, 1.0]
+            origin_i = root
+            i = root
+            seen = set()
+            # Include the hair accessory root plus its N_move attachment
+            # chain.  Stop at the character/body hierarchy; those bone scales
+            # are already represented by the source mesh proportions.
+            while 0 <= i < len(self.source_bones) and i not in seen:
+                seen.add(i)
+                name = self.source_bones[i].name
+                if i == root or name.startswith("N_move") or name.startswith("0"):
+                    s = self.bone_scales.get(name)
+                    if s:
+                        scale = [scale[0] * s[0], scale[1] * s[1], scale[2] * s[2]]
+                        origin_i = i
+                parent = self.source_bones[i].parent
+                if i != root and not (name.startswith("N_move") or name.startswith("0")):
+                    break
+                i = parent
+            if max(abs(s - 1.0) for s in scale) < 1e-4:
                 continue
-            self.accessory_hair_scale_roots.append(root_name)
+            self.accessory_hair_scale_roots.append(root_name + " x " + "*".join(f"{s:.3f}" for s in scale))
             desc = self._descendants(root)
-            origin = tuple(self.source_bones[root].position)
-            # Hair vertices are almost entirely on the accessory chain.  Use
-            # a majority test so a stray blended vertex cannot distort the
-            # rest of the outfit.
+            origin = tuple(self.source_bones[origin_i].position)
+            # Accessory vertices are almost entirely on the accessory chain.
+            # Use a majority test so a stray blended vertex cannot distort
+            # the rest of the outfit.
             for model in self.models:
                 for v in model.vertices:
                     weight = sum(w for bi, w in v.normalized() if bi in desc)
@@ -344,8 +365,6 @@ class RigBuilder:
                             origin[1] + (p[1] - origin[1]) * scale[1],
                             origin[2] + (p[2] - origin[2]) * scale[2])
             for i in desc:
-                if i == root:
-                    continue
                 b = self.source_bones[i]
                 p = b.position
                 b.position = (origin[0] + (p[0] - origin[0]) * scale[0],
