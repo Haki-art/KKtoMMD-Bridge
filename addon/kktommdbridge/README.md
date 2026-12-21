@@ -15,6 +15,7 @@ KKBP Exporter 是 Koikatsu 的 BepInEx 插件，原作者为 MediaMoots。需要
 
 - 一键完成 KKBP 导出目录到 PMX 的转换
 - 保留 92 根 MMD 标准骨骼和标准辅助骨
+- 饰品栏头发额外保留头发骨骼链，并烘焙饰品根骨骼缩放
 - 设置 T-pose 到 A-pose、IK、骨骼局部轴和旋转付与
 - 生成 29 个日文形态键，并处理口型牙齿
 - 复制贴图并处理服装透明遮罩
@@ -39,7 +40,7 @@ KKBP Exporter 是 Koikatsu 的 BepInEx 插件，原作者为 MediaMoots。需要
 ## 限制
 
 - 不生成物理刚体和关节。
-- 头发、裙摆、胸部、配饰没有独立骨骼。
+- 除饰品栏头发外，裙摆、胸部和其他配饰仍没有独立骨骼。
 - 不包含 VMD 导入功能。
 - Blender 4.x 未作为正式验证环境。
 

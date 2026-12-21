@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import math
+import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 
@@ -237,17 +238,21 @@ def _lerp(a, b, t):
 class RigBuilder:
     """Transform the T-pose KKBP rig and PMX vertices into an MMD A-pose rig."""
 
-    def __init__(self, base: pmx.Model, outfit: pmx.Model | None, angle: float = 37.5, scale: float = 12.5):
+    def __init__(self, base: pmx.Model, outfit: pmx.Model | None, angle: float = 37.5,
+                 scale: float = 12.5, bone_scales: dict | None = None):
         self.base = base
         self.outfit = outfit
         self.models = [base] + ([outfit] if outfit is not None else [])
         self.angle = math.radians(float(angle))
         self.scale = float(scale)
+        self.bone_scales = bone_scales or {}
         if self.angle < 0 or self.angle > math.radians(75):
             raise ValueError("A-pose angle must be between 0 and 75 degrees")
         self.by_name = {b.name: i for i, b in enumerate(base.bones)}
         self.source_bones = base.bones
         self._build_children()
+        self._find_accessory_hair_bones()
+        self._apply_accessory_hair_scale()
         self._build_arm_chains()
         self._apply_apose()
         self._build_keep_set()
@@ -282,6 +287,70 @@ class RigBuilder:
                     out.add(c)
                     stack.append(c)
         return out
+
+    def _find_accessory_hair_bones(self):
+        """Find hair meshes attached through a KKBP accessory slot.
+
+        Koikatsu accessory hair keeps its transform scale on a parallel root
+        chain named like ``0 Rio hair`` / ``00 Miyo_hair_00``.  PMX has no bone
+        scale, so the scale has to be baked into the vertices and child joints.
+        The normal character hair (e.g. 千佳) has no such root and stays on the
+        92-bone standard skeleton.
+        """
+        roots = [i for i, b in enumerate(self.source_bones)
+                 if re.match(r"^0+\s*.*hair", b.name, re.I)]
+        self.accessory_hair_roots = roots
+        bones = set()
+        for root in roots:
+            bones |= self._descendants(root)
+        if roots:
+            # Keep the complete hair rig for accessory-hair characters,
+            # including the base hair chain which can be shared with the
+            # accessory hair.  Characters without accessory hair keep the
+            # original 92-bone skeleton.
+            for i, b in enumerate(self.source_bones):
+                if re.search(r"hair|髪", b.name, re.I):
+                    bones.add(i)
+        self.accessory_hair_bones = bones
+        self.accessory_hair_names = {self.source_bones[i].name for i in bones}
+
+    def _apply_accessory_hair_scale(self):
+        """Bake accessory-root scale into hair vertices and descendant bones.
+
+        Source hair geometry is stored in the accessory's unscaled local
+        space, while the game scales it at the root (for example 00 Miyo_hair
+        has scale 0.202).  PMX cannot represent that scale, so without this
+        pass the hair is exported several times too large.
+        """
+        self.accessory_hair_scale_roots = []
+        for root in getattr(self, "accessory_hair_roots", []):
+            root_name = self.source_bones[root].name
+            scale = self.bone_scales.get(root_name)
+            if not scale or max(abs(s - 1.0) for s in scale) < 1e-4:
+                continue
+            self.accessory_hair_scale_roots.append(root_name)
+            desc = self._descendants(root)
+            origin = tuple(self.source_bones[root].position)
+            # Hair vertices are almost entirely on the accessory chain.  Use
+            # a majority test so a stray blended vertex cannot distort the
+            # rest of the outfit.
+            for model in self.models:
+                for v in model.vertices:
+                    weight = sum(w for bi, w in v.normalized() if bi in desc)
+                    if weight <= 0.5:
+                        continue
+                    p = v.co
+                    v.co = (origin[0] + (p[0] - origin[0]) * scale[0],
+                            origin[1] + (p[1] - origin[1]) * scale[1],
+                            origin[2] + (p[2] - origin[2]) * scale[2])
+            for i in desc:
+                if i == root:
+                    continue
+                b = self.source_bones[i]
+                p = b.position
+                b.position = (origin[0] + (p[0] - origin[0]) * scale[0],
+                              origin[1] + (p[1] - origin[1]) * scale[1],
+                              origin[2] + (p[2] - origin[2]) * scale[2])
 
     def _build_arm_chains(self):
         self.arm_chains = {}
@@ -499,12 +568,37 @@ class RigBuilder:
                       ik_target=f"{prefix}つま先", ik_loop=50, ik_angle=4.0,
                       ik_links=[(f"{prefix}足首", None, None)])
 
-        # Deliberately no source extras.  This converter exposes only the MMD
-        # standard skeleton (plus its twist helpers); KKBP's cf_* skin,
-        # hair, skirt, bust and accessory bones are removed and their vertex
-        # weights are folded into the nearest standard ancestor in
-        # _build_source_maps().
+        # Normal cf_* skin, skirt, bust and accessory bones are dropped and
+        # their weights are folded into the nearest standard ancestor.  The
+        # one exception is hair coming from a Koikatsu accessory slot: those
+        # bones are required to make the hair follow its own chain and to keep
+        # animated hair usable.  Their accessory scale is baked in by
+        # _apply_accessory_hair_scale.
         self.extra_source_to_final = {}
+        for src_i in sorted(getattr(self, "accessory_hair_bones", set())):
+            src = self.source_bones[src_i]
+            name = src.name
+            if name in self.spec_by_name:
+                self.extra_source_to_final[name] = name
+                continue
+            parent_name = None
+            parent_i = src.parent
+            seen = set()
+            while 0 <= parent_i < len(self.source_bones) and parent_i not in seen:
+                seen.add(parent_i)
+                pn = self.source_bones[parent_i].name
+                if pn in self.accessory_hair_names:
+                    parent_name = pn
+                    break
+                if pn in self.spec_by_name:
+                    parent_name = pn
+                    break
+                parent_i = self.source_bones[parent_i].parent
+            if parent_name is None:
+                parent_name = "頭"
+            self._add(name, parent_name, tuple(x * S for x in self.pos(name)), source=name)
+            self.extra_source_to_final[name] = name
+        self.accessory_hair_extra_start = len(self.spec_by_name) - len(self.extra_source_to_final)
 
     # ------------------------------------------------------------------
     # final bone ordering and source index maps
@@ -650,7 +744,11 @@ class RigBuilder:
         # kept as a safety net for optional/duplicate bones.
         extras_old = {self.final_index[n] for n in self.extra_source_to_final.values()
                       if n in self.final_index}
-        removable = extras_old - weighted
+        # Keep the complete accessory hair chain, including unweighted helper
+        # joints, so animating the hair does not break at a removed parent.
+        hair_keep = {self.final_index[n] for n in self.accessory_hair_names
+                     if n in self.final_index}
+        removable = extras_old - weighted - hair_keep
         keep = set(range(len(old_bones))) - removable
 
         old_to_new: dict[int, int] = {}

@@ -380,6 +380,25 @@ class Converter:
         self.report: dict = {}
         self.eye_fix_report: dict = {}
 
+    def _load_bone_scales(self) -> dict:
+        """Read KKBP's final bone scale table (accessory-root scale is not in PMX)."""
+        for filename in ("KK_FinalBoneInfo.json", "KK_EditBoneInfo.json"):
+            path = self.source / filename
+            if not path.is_file():
+                continue
+            try:
+                data = json.loads(path.read_text(encoding="utf-8-sig"))
+            except json.JSONDecodeError:
+                continue
+            scales = {}
+            for entry in data if isinstance(data, list) else []:
+                name = entry.get("boneName")
+                scale = entry.get("scale")
+                if name and isinstance(scale, (list, tuple)) and len(scale) == 3:
+                    scales[name] = tuple(float(x) for x in scale)
+            return scales
+        return {}
+
     def run(self):
         source = self.source
         if not (source / "model.pmx").is_file():
@@ -404,7 +423,8 @@ class Converter:
             raise ValueError("源 PMX 没有网格。")
 
         self.destination.mkdir(parents=True, exist_ok=False)
-        rig = RigBuilder(base, outfit, self.a_pose, self.scale)
+        rig = RigBuilder(base, outfit, self.a_pose, self.scale,
+                         bone_scales=self._load_bone_scales())
         missing = rig.missing_required()
         if missing:
             raise ValueError("骨骼映射缺少必要骨骼: " + ", ".join(missing))
@@ -445,6 +465,8 @@ class Converter:
         report = validate(reloaded, self.destination)
         report.update(rig.summary())
         report.update({
+            "accessory_hair_bones": len(getattr(rig, "accessory_hair_names", ())),
+            "accessory_hair_scale_roots": list(getattr(rig, "accessory_hair_scale_roots", ())),
             "source": str(source),
             "exporter_version": self.exporter_version,
             "append_rotation_bones": sum(1 for b in reloaded.bones if b.has_additional_rotate),
@@ -792,7 +814,12 @@ def validate(model: pmx.Model, folder: Path):
     if len(set(names)) != nb:
         dup = sorted({x for x in names if names.count(x) > 1})
         raise ValueError("PMX 存在重名骨骼: " + ", ".join(dup[:10]))
-    leftovers = [n for n in names if n.startswith(("cf_", "p_cf_", "ct_"))]
+    # Accessory-slot hair keeps its real hair bone chains (they are required
+    # for the hair to follow the head and to remain animatable); those names
+    # can still carry Koikatsu's cf_/ct_ prefixes.
+    leftovers = [n for n in names
+                 if n.startswith(("cf_", "p_cf_", "ct_"))
+                 and not re.search(r"hair|髪", n, re.I)]
     if leftovers:
         raise ValueError("PMX 仍含 KKBP 内部骨骼: " + ", ".join(leftovers[:10]))
     if not model.vertices or not model.faces:
