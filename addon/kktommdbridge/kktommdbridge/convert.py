@@ -230,6 +230,10 @@ def _vec_add(a, b):
     return (a[0] + b[0], a[1] + b[1], a[2] + b[2])
 
 
+def _vec_sub(a, b):
+    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
+
+
 def _vec_mul(a, s):
     return (a[0] * s, a[1] * s, a[2] * s)
 
@@ -370,15 +374,17 @@ class TextureStore:
 
 class Converter:
     def __init__(self, source: Path, destination: Path, outfit: int | None = -1,
-                 a_pose: float = 37.5, scale: float = 12.5):
+                 a_pose: float = 37.5, scale: float = 12.5, eye_default: bool = True):
         self.source = source.resolve()
         self.destination = destination.resolve()
         self.outfit_number = outfit
         self.a_pose = float(a_pose)
         self.scale = float(scale)
+        self.eye_default = bool(eye_default)
         self.warnings: list[str] = []
         self.report: dict = {}
         self.eye_fix_report: dict = {}
+        self.eye_default_report: dict = {}
 
     def _load_bone_scales(self) -> dict:
         """Read KKBP's final bone scale table (accessory-root scale is not in PMX)."""
@@ -449,6 +455,7 @@ class Converter:
         self._add_morphs(final, base, rig, final.vertices)
         final.bones = rig.bones
         self._fix_eye_geometry(final, base)
+        self._apply_game_default_eyes(final)
         final.display = self._build_display(final)
         final.textures = store.files
         self.warnings.extend(store.warnings)
@@ -484,6 +491,7 @@ class Converter:
             "hidden_body_arm_faces_removed": pruned_body_faces,
             "texture_folder": "tex",
             "eye_geometry": self.eye_fix_report,
+            "game_default_eyes": self.eye_default_report,
             "format": "PMX 2.0 / UTF-16LE",
         })
         self.report = report
@@ -526,8 +534,11 @@ class Converter:
         m.name = src.name
         m.name_en = src.name_en or src.name
         low = src.name.lower()
-        m.diffuse = (0.80, 0.80, 0.80, 1.0)
-        m.ambient = (0.48, 0.48, 0.48)
+        # Keep every material at MMD's neutral defaults so the model is not
+        # darkened/grayed by the exporter.  This is the same 1/1/1 diffuse,
+        # 0/0/0 specular and 0.5/0.5/0.5 ambient shown in MMD's material panel.
+        m.diffuse = (1.0, 1.0, 1.0, 1.0)
+        m.ambient = (0.5, 0.5, 0.5)
         m.specular = (0.0, 0.0, 0.0)
         m.shininess = 5.0
         m.double_sided = True
@@ -544,6 +555,94 @@ class Converter:
         m.toon_texture = 0
         m.comment = src.comment or ""
         return m
+
+    def _default_eye_blink_fraction(self) -> float:
+        """Read the eye open/close blend of Koikatsu's 'デフォルト' pattern.
+
+        Koikatsu's neutral face is not the raw eye-open mesh: its eye face,
+        eye white, eyelid lines and related shapes use 19% of the closed shape
+        and 81% of the open shape.  KKBP exports the base mesh at 100% open, so
+        the PMX initial face looks too wide unless that 19% default is baked
+        in.  Read the actual pattern instead of hard-coding it so custom
+        exports remain correct.
+        """
+        path = self.source / "KK_BlendShapeInfo.json"
+        if not path.is_file():
+            return 0.0
+        try:
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
+        except json.JSONDecodeError:
+            return 0.0
+        for pattern in data if isinstance(data, list) else []:
+            if pattern.get("patternName") != "デフォルト":
+                continue
+            values = []
+            names = pattern.get("blendShapeName", [])
+            weights = pattern.get("blendShapeWeight", [])
+            for name, weight in zip(names, weights):
+                group, suffix = _morph_parts(name)
+                if group in EYE_GROUPS and suffix == "def_cl":
+                    values.append(float(weight))
+            if values:
+                return max(0.0, min(1.0, sum(values) / len(values) / 100.0))
+        return 0.0
+
+    def _apply_game_default_eyes(self, final):
+        """Bake the game's neutral blink into the base and compensate morphs.
+
+        The base shift is applied only to vertices moved by ``まばたき`` and is
+        subtracted from every morph offset.  That preserves the absolute
+        target of all expressions (a fully closed まばたき stays fully closed,
+        a smile stays at its authored target) while the neutral face starts
+        with the same eyelid opening as the game.
+        """
+        blink = next((m for m in final.morphs if m.name == "まばたき"), None)
+        fraction = self._default_eye_blink_fraction() if self.eye_default else 0.0
+        self.eye_default_report = {
+            "enabled": self.eye_default,
+            "blink_fraction": round(fraction, 5),
+            "applied": False,
+            "compensated_vertices": 0,
+            "compensated_morphs": 0,
+        }
+        if blink is None or fraction <= 1e-6:
+            return
+        shift = {}
+        for off in blink.offsets:
+            d = _vec_mul(tuple(off.offset), fraction)
+            if max(abs(x) for x in d) > 1e-9:
+                shift[off.index] = d
+        if not shift:
+            return
+        for index, d in shift.items():
+            p = final.vertices[index].co
+            final.vertices[index].co = _vec_add(tuple(p), d)
+        compensated_morphs = 0
+        for mo in final.morphs:
+            changed = False
+            offsets = {off.index: tuple(off.offset) for off in mo.offsets}
+            # Every eye expression must keep its absolute target.  Even an
+            # eye vertex that an eye morph did not previously touch has to
+            # receive the inverse default offset, otherwise the 19% blink
+            # leaks into that expression and can over-close it.  Mouth/brow
+            # morphs are left alone: they must not move the eyes.
+            indices = set(offsets) | (set(shift) if mo.category == 2 else set())
+            kept = []
+            for index in sorted(indices):
+                d = offsets.get(index, (0.0, 0.0, 0.0))
+                if index in shift and (mo.category == 2 or index in offsets):
+                    d = _vec_sub(d, shift[index])
+                    changed = True
+                if max(abs(x) for x in d) >= 1e-7:
+                    kept.append(pmx.VertexMorphOffset(index, d))
+            if changed:
+                compensated_morphs += 1
+                mo.offsets = kept
+        self.eye_default_report.update({
+            "applied": True,
+            "compensated_vertices": len(shift),
+            "compensated_morphs": compensated_morphs,
+        })
 
     def _fix_eye_geometry(self, final, base):
         """Use the eyeball centre as pivot but leave the white on the head.

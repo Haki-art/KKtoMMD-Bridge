@@ -58,6 +58,10 @@ class KKTOMMD_Settings(bpy.types.PropertyGroup):
         min=1.0,
         max=100.0,
         description='PMX 单位比例；12.5 时约 1.6m 高的角色为 20 个 MMD 单位')
+    eye_default: BoolProperty(
+        name='匹配游戏默认眼形',
+        default=True,
+        description='把游戏“デフォルト”表情里的眼部开合比例烘焙到初始形态；同时补偿全部眼部形态键，避免其他表情闭眼过头')
     import_scene: BoolProperty(
         name='转换后在 Blender 中导入预览',
         default=True,
@@ -101,7 +105,8 @@ class KKTOMMD_OT_convert(bpy.types.Operator):
             win.cursor_set('WAIT')
         try:
             path, report = Converter(
-                source, destination, outfit=p.outfit, a_pose=p.a_pose, scale=p.scale
+                source, destination, outfit=p.outfit, a_pose=p.a_pose, scale=p.scale,
+                eye_default=p.eye_default
             ).run()
             p.result = str(path)
             p.summary = (f"{report['bones']} 根骨骼 · {report['morphs_count']} 个日文形态键 · "
@@ -227,6 +232,7 @@ class KKTOMMD_PT_panel(bpy.types.Panel):
         box.label(text='02  PMX 转换设置', icon='TOOL_SETTINGS')
         box.prop(p, 'a_pose', slider=True)
         box.prop(p, 'scale')
+        box.prop(p, 'eye_default')
         box.prop(p, 'import_scene')
         box.prop(p, 'output', text='输出到')
         if not p.output.strip():
