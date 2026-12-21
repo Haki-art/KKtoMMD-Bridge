@@ -14,7 +14,7 @@ from .texproc import apply_alpha_mask, bpy_available
 
 # Materials which only carry helper geometry / hidden layers in the game.
 # Keeping them would produce stray polygons or doubled translucent layers.
-HIDDEN_MATERIAL = re.compile(r"(bonelyfans|gageye|namida|eyeline_kage|^m_mask)", re.I)
+HIDDEN_MATERIAL = re.compile(r"(bonelyfans|gageye|namida|eyeline_kage|^m_mask|primmaterial)", re.I)
 
 # Faces with these parts are better without MMD's toon edge: a black outline
 # around transparent cards looks like a dirty frame.
@@ -382,7 +382,7 @@ class TextureStore:
 class Converter:
     def __init__(self, source: Path, destination: Path, outfit: int | None = -1,
                  a_pose: float = 37.5, scale: float = 12.5, eye_default: bool = True,
-                 apply_masks: bool = True):
+                 apply_masks: bool = True, face_shape: bool = True):
         self.source = source.resolve()
         self.destination = destination.resolve()
         self.outfit_number = outfit
@@ -390,6 +390,7 @@ class Converter:
         self.scale = float(scale)
         self.eye_default = bool(eye_default)
         self.apply_masks = bool(apply_masks)
+        self.face_shape = bool(face_shape)
         self.warnings: list[str] = []
         self.report: dict = {}
         self.eye_fix_report: dict = {}
@@ -439,7 +440,8 @@ class Converter:
 
         self.destination.mkdir(parents=True, exist_ok=False)
         rig = RigBuilder(base, outfit, self.a_pose, self.scale,
-                         bone_scales=self._load_bone_scales())
+                         bone_scales=self._load_bone_scales(),
+                         face_shape=self.face_shape)
         missing = rig.missing_required()
         if missing:
             raise ValueError("骨骼映射缺少必要骨骼: " + ", ".join(missing))
@@ -485,6 +487,9 @@ class Converter:
         report.update({
             "accessory_hair_bones": len(getattr(rig, "accessory_hair_names", ())),
             "accessory_hair_scale_roots": list(getattr(rig, "accessory_hair_scale_roots", ())),
+            "face_shape_enabled": self.face_shape,
+            "face_shape_bones": list(getattr(rig, "head_face_scale_bones", ())),
+            "face_shape_scaled_vertices": int(getattr(rig, "head_face_scaled_vertices", 0)),
             "source": str(source),
             "exporter_version": self.exporter_version,
             "append_rotation_bones": sum(1 for b in reloaded.bones if b.has_additional_rotate),

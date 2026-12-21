@@ -24,6 +24,8 @@ KKBP Exporter 是 Koikatsu 的 BepInEx 插件，原作者为 MediaMoots。需要
 - T-pose 转换为 A-pose，默认手臂角度 37.5°
 - 保留 VMD 使用的主骨骼，可播放含 `両目/左目/右目` 的动作
 - 可通过“匹配游戏默认眼形”读取 `KK_BlendShapeInfo.json` 的“デフォルト”眼部开合，烘焙到初始形态，并反向补偿所有眼部形态键，避免眨眼或表情闭眼过头
+- 可通过“应用游戏脸型缩放”把 `KK_FinalBoneInfo.json` 中的头部/脸部骨骼缩放烘焙到网格，匹配游戏脸型；也可关闭以保留 KKBP 原始脸型
+- 跳过游戏专用的透明脸部叠层材质（如 `mf_m_primmaterial`），避免透明贴图被当作不透明白面
 - 所有材质统一使用 MMD 材质面板的漫反射 1/1/1、反射 0/0/0、环境色 0.5/0.5/0.5，避免模型整体偏灰
 - 生成 29 个日文形态键，包括眼部、嘴部和眉毛表情
 - 修复口型牙齿：全部口型隐藏下排牙齿，`う/お/▲` 隐藏上排牙齿
@@ -34,7 +36,7 @@ KKBP Exporter 是 Koikatsu 的 BepInEx 插件，原作者为 MediaMoots。需要
 ## 使用环境
 
 - **Blender 3.6 LTS – 5.3**
-  - 当前 Release 统一提供传统插件包 `KKtoMMD_Bridge-1.14.0.zip`，3.6–5.3 均可安装
+  - 当前 Release 统一提供传统插件包 `KKtoMMD_Bridge-1.15.0.zip`，3.6–5.3 均可安装
 - **MMD Tools**
   - Blender 3.6：MMD Tools 2.10.2（传统插件）
   - Blender 4.2 – 5.3：MMD Tools 4.5.14 或更新版本（扩展）
@@ -46,7 +48,7 @@ KKBP Exporter 是 Koikatsu 的 BepInEx 插件，原作者为 MediaMoots。需要
 
 ## 安装与使用
 
-1. 从 [Releases](https://github.com/Haki-art/KKtoMMD-Bridge/releases/) 下载 `KKtoMMD_Bridge-1.14.0.zip`。
+1. 从 [Releases](https://github.com/Haki-art/KKtoMMD-Bridge/releases/) 下载 `KKtoMMD_Bridge-1.15.0.zip`。
 2. 在 `编辑 → 偏好设置 → 插件 → 安装` 中选择该 ZIP，并启用 **KKtoMMD Bridge**；Blender 3.6–5.3 均使用这一传统安装方式。
 3. 安装并启用 **MMD Tools**（3.6 用 2.10.2；4.2+ 用 4.5.14+）。
 4. 在 3D 视图按 `N`，打开 **KKtoMMD Bridge** 标签页。

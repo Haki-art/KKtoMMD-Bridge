@@ -239,19 +239,22 @@ class RigBuilder:
     """Transform the T-pose KKBP rig and PMX vertices into an MMD A-pose rig."""
 
     def __init__(self, base: pmx.Model, outfit: pmx.Model | None, angle: float = 37.5,
-                 scale: float = 12.5, bone_scales: dict | None = None):
+                 scale: float = 12.5, bone_scales: dict | None = None,
+                 face_shape: bool = True):
         self.base = base
         self.outfit = outfit
         self.models = [base] + ([outfit] if outfit is not None else [])
         self.angle = math.radians(float(angle))
         self.scale = float(scale)
         self.bone_scales = bone_scales or {}
+        self.face_shape = bool(face_shape)
         if self.angle < 0 or self.angle > math.radians(75):
             raise ValueError("A-pose angle must be between 0 and 75 degrees")
         self.by_name = {b.name: i for i, b in enumerate(base.bones)}
         self.source_bones = base.bones
         self._build_children()
         self._find_accessory_hair_bones()
+        self._apply_head_face_scale()
         self._apply_accessory_hair_scale()
         self._build_arm_chains()
         self._apply_apose()
@@ -313,6 +316,162 @@ class RigBuilder:
                     bones.add(i)
         self.accessory_hair_bones = bones
         self.accessory_hair_names = {self.source_bones[i].name for i in bones}
+
+    def _apply_head_face_scale(self):
+        """Bake KKBP head/face bone scales into head-linked geometry.
+
+        Koikatsu expresses the character's face shape through local scales on
+        the head/face bones (cheeks, chin, jaw, eyes, ears, …).  KKBP writes
+        those scales to KK_FinalBoneInfo.json, but PMX has no bone-scale
+        channel.  Keeping the raw KKBP face mesh therefore produces the wrong
+        face (for example Seia's broad raw face instead of the narrow game
+        face).  This pass applies the rest-pose scale hierarchy to source
+        vertices and joints, exactly as the game's skinning does.
+
+        Only the cf_s_head subtree is affected.  Accessory N_move/root scales
+        are intentionally left for _apply_accessory_hair_scale so they are not
+        applied twice.  Local rotations in this subtree are identity in KKBP
+        for the face chain; the scale part is diagonal and can be represented
+        without a full 4x4 matrix.
+        """
+        self.head_face_transforms: dict[int, tuple[tuple[float, float, float],
+                                                    tuple[float, float, float]]] = {}
+        self.head_face_linear: dict[int, tuple[float, float, float]] = {}
+        self.head_face_scale_bones: list[str] = []
+        self.head_face_scaled_vertices = 0
+        if not self.face_shape:
+            return
+
+        head_i = self.by_name.get("cf_s_head")
+        if head_i is None:
+            return
+        desc = self._descendants(head_i)
+        local_scales: dict[int, tuple[float, float, float]] = {}
+        for i in desc:
+            b = self.source_bones[i]
+            # Hair/accessory roots use N_move or 0... names; their scales are
+            # baked later by _apply_accessory_hair_scale.
+            if not b.name.startswith("cf_"):
+                continue
+            s = self.bone_scales.get(b.name)
+            if s and max(abs(v - 1.0) for v in s) > 1e-6:
+                local_scales[i] = s
+                self.head_face_scale_bones.append(b.name)
+        if not local_scales:
+            return
+
+        # Scaled world affine for every source joint: A is diagonal, t is the
+        # scaled joint origin.  Source PMX positions are global; local offsets
+        # are differences between parent and child positions.
+        ws_a: dict[int, tuple[float, float, float]] = {}
+        ws_t: dict[int, tuple[float, float, float]] = {}
+        visiting: set[int] = set()
+
+        def calc(i: int):
+            if i in ws_a:
+                return ws_a[i], ws_t[i]
+            if i in visiting:
+                raise ValueError(f"骨骼层级存在循环: {self.source_bones[i].name}")
+            visiting.add(i)
+            p = self.source_bones[i].parent
+            pos = tuple(self.source_bones[i].position)
+            s = local_scales.get(i, (1.0, 1.0, 1.0))
+            if i == 0 or p < 0 or p == i or p >= len(self.source_bones):
+                a = s
+                t = pos
+            else:
+                pa, pt = calc(p)
+                ppos = tuple(self.source_bones[p].position)
+                off = (pos[0] - ppos[0], pos[1] - ppos[1], pos[2] - ppos[2])
+                a = (pa[0] * s[0], pa[1] * s[1], pa[2] * s[2])
+                t = (pt[0] + pa[0] * off[0],
+                     pt[1] + pa[1] * off[1],
+                     pt[2] + pa[2] * off[2])
+            visiting.discard(i)
+            ws_a[i] = a
+            ws_t[i] = t
+            return a, t
+
+        # The T(i) = Ws(i) * Ws_unscaled(i)^-1 transform maps an unscaled
+        # vertex to its scaled position.  Because Ws_unscaled is translation
+        # only, its A part is Ws.A and its translation is t - A * source_pos.
+        transforms: dict[int, tuple[tuple[float, float, float], tuple[float, float, float]]] = {}
+        for i in range(len(self.source_bones)):
+            calc(i)
+        for i in desc:
+            a = ws_a.get(i)
+            t = ws_t.get(i)
+            if a is None or t is None:
+                continue
+            if max(abs(v - 1.0) for v in a) < 1e-8 and max(abs(v) for v in t) < 1e-12:
+                continue
+            p = self.source_bones[i].position
+            tt = (t[0] - a[0] * p[0],
+                  t[1] - a[1] * p[1],
+                  t[2] - a[2] * p[2])
+            if max(abs(v - 1.0) for v in a) > 1e-8 or max(abs(v) for v in tt) > 1e-12:
+                transforms[i] = (a, tt)
+                self.head_face_linear[i] = a
+
+        if not transforms:
+            return
+        self.head_face_transforms = transforms
+
+        def scaled_point(point, tr):
+            a, t = tr
+            return (a[0] * point[0] + t[0],
+                    a[1] * point[1] + t[1],
+                    a[2] * point[2] + t[2])
+
+        for model in self.models:
+            for v in model.vertices:
+                pairs = v.normalized()
+                if not any(bi in transforms for bi, _ in pairs):
+                    continue
+                p0 = tuple(v.co)
+                n0 = tuple(v.normal)
+                p = [0.0, 0.0, 0.0]
+                n = [0.0, 0.0, 0.0]
+                total = 0.0
+                for bi, w in pairs:
+                    if w <= 1e-8:
+                        continue
+                    total += w
+                    tr = transforms.get(bi)
+                    if tr is None:
+                        pp = p0
+                        nn = n0
+                    else:
+                        a, t = tr
+                        pp = (a[0] * p0[0] + t[0],
+                              a[1] * p0[1] + t[1],
+                              a[2] * p0[2] + t[2])
+                        # Inverse-transpose of a positive diagonal scale.
+                        nn = (n0[0] / max(abs(a[0]), 1e-8),
+                              n0[1] / max(abs(a[1]), 1e-8),
+                              n0[2] / max(abs(a[2]), 1e-8))
+                    p[0] += w * pp[0]
+                    p[1] += w * pp[1]
+                    p[2] += w * pp[2]
+                    n[0] += w * nn[0]
+                    n[1] += w * nn[1]
+                    n[2] += w * nn[2]
+                if total <= 1e-9:
+                    continue
+                v.co = (p[0] / total, p[1] / total, p[2] / total)
+                length = math.sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2])
+                if length > 1e-12:
+                    v.normal = (n[0] / length, n[1] / length, n[2] / length)
+                self.head_face_scaled_vertices += 1
+
+        # Move joints too so retained hair/accessory chains follow the scaled
+        # head.  Dropped face joints are irrelevant to the final skeleton.
+        for i in desc:
+            tr = transforms.get(i)
+            if tr is None:
+                continue
+            b = self.source_bones[i]
+            b.position = scaled_point(tuple(b.position), tr)
 
     def _apply_accessory_hair_scale(self):
         """Bake accessory-root scale into hair/accessory vertices and joints.
@@ -390,7 +549,30 @@ class RigBuilder:
         return sum(w for b, w in pairs if b in chain)
 
     def apply_offset(self, pairs, vector):
-        """Transform an offset (e.g. morph delta) by the arm A-pose rotations."""
+        """Transform a source morph delta by the face-scale and arm A-pose."""
+        # Face morph targets in the game are stored in the same rest space as
+        # the base mesh and are then affected by the face bone scales.  Apply
+        # the linear part of those skin transforms before the arm A-pose.
+        face = getattr(self, "head_face_linear", {})
+        if face:
+            scaled = [0.0, 0.0, 0.0]
+            total = 0.0
+            for bi, w in pairs:
+                if w <= 1e-8:
+                    continue
+                total += w
+                a = face.get(bi)
+                if a is None:
+                    scaled[0] += w * vector[0]
+                    scaled[1] += w * vector[1]
+                    scaled[2] += w * vector[2]
+                else:
+                    scaled[0] += w * a[0] * vector[0]
+                    scaled[1] += w * a[1] * vector[1]
+                    scaled[2] += w * a[2] * vector[2]
+            if total > 1e-9:
+                vector = (scaled[0] / total, scaled[1] / total, scaled[2] / total)
+
         out = (0.0, 0.0, 0.0)
         remaining = 1.0
         for side, info in self.arm_info.items():

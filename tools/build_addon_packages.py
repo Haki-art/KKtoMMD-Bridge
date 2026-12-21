@@ -13,6 +13,7 @@ source tree.
 from __future__ import annotations
 
 import re
+import shutil
 import zipfile
 from pathlib import Path
 
@@ -28,6 +29,14 @@ def version() -> str:
     if not match:
         raise RuntimeError('cannot determine core version')
     return match.group(1)
+
+
+def sync_core() -> None:
+    """Keep the copy embedded in the add-on synchronized with the core."""
+    target = ADDON / 'kktommdbridge'
+    target.mkdir(parents=True, exist_ok=True)
+    for path in sorted(CORE.glob('*.py')):
+        shutil.copy2(path, target / path.name)
 
 
 def addon_files() -> list[Path]:
@@ -59,6 +68,7 @@ def check_manifest(ver: str) -> None:
 
 
 def main() -> int:
+    sync_core()
     ver = version()
     check_manifest(ver)
     files = addon_files()
