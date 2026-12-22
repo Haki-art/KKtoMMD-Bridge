@@ -18,8 +18,9 @@ KKBP Exporter 是 Koikatsu 的 BepInEx 插件，原作者为 MediaMoots。需要
 ## 主要功能
 
 - 读取 KKBP 角色根目录，生成 PMX 2.0 并复制贴图
-- 以 92 根 MMD 标准骨骼为基础；角色若使用饰品栏头发，会额外保留其头发骨骼链，并烘焙饰品根骨骼及 N_move 附件缩放
-- 普通角色仍不包含 `cf_*` 皮肤、裙摆、胸部、配饰杂骨；饰品栏头发链保留在 `頭` 下
+- 以 92 根 MMD 标准骨骼为基础；额外保留裙子链 `cf_j_sk_*`、配饰链 `acs_*`/`N_move`/`N_chouisei`/`ca_slot*` 及其锚点，对应顶点权重继续由这些骨骼驱动；饰品栏头发骨骼链同样保留
+- 其他 `cf_*` 皮肤、胸部、脸型辅助骨仍会合并到标准骨骼；胸部等没有独立 MMD 骨骼
+- 可在面板关闭“保留裙子/配饰骨骼”，关闭后恢复 1.17 的 92 标准骨骼行为（饰品头发仍保留）
 - 标准骨骼指向、局部轴、IK、扭转辅助骨和肩部辅助骨按参考 PMX 设置
 - T-pose 转换为 A-pose，默认手臂角度 37.5°
 - 保留 VMD 使用的主骨骼，可播放含 `両目/左目/右目` 的动作
@@ -27,7 +28,7 @@ KKBP Exporter 是 Koikatsu 的 BepInEx 插件，原作者为 MediaMoots。需要
 - **脸型/体型按 KKBP Importer 9.x 的导入方式还原**：先用 `KK_EditBoneInfo.json` 恢复骨骼休息矩阵，再把 `KK_FinalBoneInfo.json` 的 **局部 `scale`** 作为姿态骨骼缩放，最后按 Armature 蒙皮烘焙。不是拿 `FinalBoneInfo` 的世界缩放/旋转另算一套
 - 验证时用 MMD Tools 导入源 PMX、套用同一组 Edit/Final 骨骼矩阵与姿态缩放生成独立参考网格；圣娅/美代的脸部包围盒和轮廓与 KKBP Importer 参考一致
 - 保留游戏专用的透明脸部叠层材质（如 `mf_m_primmaterial`），按贴图 alpha 透明显示，不删除面片
-- 导入预览时会自动清理 MMD Tools 的 Custom Split Normals，避免应用脸型缩放后的异常发白和材质渲染错误
+- 导入预览时默认保留源 PMX 的 Custom Split Normals（与 KKBP Importer 一致）；需要时可手动开启“清理自定义拆分法向”
 - 头发/服装等材质保持 MMD 中性默认值（反射 0/0/0、环境色 0.5/0.5/0.5）；脸部、身体和眉毛会读取角色卡中的 `skinMainColor`/`skinSubColor`、`eyebrowColor`，避免脸部泛白
 - 生成 29 个日文形态键，包括眼部、嘴部和眉毛表情
 - 修复口型牙齿：全部口型隐藏下排牙齿，`う/お/▲` 隐藏上排牙齿
@@ -38,7 +39,7 @@ KKBP Exporter 是 Koikatsu 的 BepInEx 插件，原作者为 MediaMoots。需要
 ## 使用环境
 
 - **Blender 3.6 LTS – 5.3**
-  - 当前 Release 统一提供传统插件包 `KKtoMMD_Bridge-1.17.0.zip`，3.6–5.3 均可安装
+  - 当前 Release 统一提供传统插件包 `KKtoMMD_Bridge-1.18.0.zip`，3.6–5.3 均可安装
 - **MMD Tools**
   - Blender 3.6：MMD Tools 2.10.2（传统插件）
   - Blender 4.2 – 5.3：MMD Tools 4.5.14 或更新版本（扩展）
@@ -50,7 +51,7 @@ KKBP Exporter 是 Koikatsu 的 BepInEx 插件，原作者为 MediaMoots。需要
 
 ## 安装与使用
 
-1. 从 [Releases](https://github.com/Haki-art/KKtoMMD-Bridge/releases/) 下载 `KKtoMMD_Bridge-1.17.0.zip`。
+1. 从 [Releases](https://github.com/Haki-art/KKtoMMD-Bridge/releases/) 下载 `KKtoMMD_Bridge-1.18.0.zip`。
 2. 在 `编辑 → 偏好设置 → 插件 → 安装` 中选择该 ZIP，并启用 **KKtoMMD Bridge**；Blender 3.6–5.3 均使用这一传统安装方式。
 3. 安装并启用 **MMD Tools**（3.6 用 2.10.2；4.2+ 用 4.5.14+）。
 4. 在 3D 视图按 `N`，打开 **KKtoMMD Bridge** 标签页。
@@ -71,7 +72,7 @@ KKBP Exporter 是 Koikatsu 的 BepInEx 插件，原作者为 MediaMoots。需要
 ## 已知限制
 
 - 不生成物理刚体和关节。
-- 除饰品栏头发外，裙摆、胸部和其他配饰仍没有独立骨骼，权重会合并到最近的 MMD 标准骨。
+- 裙子链和配饰链已保留；胸部、其他 `cf_s_*`/`cf_d_*` 皮肤辅助骨仍没有独立骨骼，权重会合并到最近的 MMD 标准骨。
 - 不包含 VMD 导入功能；VMD 仅用于验证模型兼容性。
 - Blender 4.0/4.1 可以使用传统插件包进行转换，但不在本版本 MMD Tools 4.5 扩展的预览导入支持范围内。
 - 使用 KKBP 的 `pre_light` 贴图时，不同角色的明暗细节可能略有差异。

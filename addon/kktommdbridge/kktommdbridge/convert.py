@@ -382,7 +382,8 @@ class TextureStore:
 class Converter:
     def __init__(self, source: Path, destination: Path, outfit: int | None = -1,
                  a_pose: float = 37.5, scale: float = 12.5, eye_default: bool = False,
-                 apply_masks: bool = True, face_shape: bool = True):
+                 apply_masks: bool = True, face_shape: bool = True,
+                 preserve_extras: bool = True):
         self.source = source.resolve()
         self.destination = destination.resolve()
         self.outfit_number = outfit
@@ -391,6 +392,7 @@ class Converter:
         self.eye_default = bool(eye_default)
         self.apply_masks = bool(apply_masks)
         self.face_shape = bool(face_shape)
+        self.preserve_extras = bool(preserve_extras)
         self.warnings: list[str] = []
         self.report: dict = {}
         self.eye_fix_report: dict = {}
@@ -539,7 +541,8 @@ class Converter:
                          bone_scales=self._load_bone_scales(),
                          face_shape=self.face_shape,
                          bone_info=self._load_bone_info(),
-                         edit_bone_info=self._load_edit_info())
+                         edit_bone_info=self._load_edit_info(),
+                         preserve_extras=self.preserve_extras)
         missing = rig.missing_required()
         if missing:
             raise ValueError("骨骼映射缺少必要骨骼: " + ", ".join(missing))
@@ -586,6 +589,8 @@ class Converter:
         report.update(rig.summary())
         report.update({
             "accessory_hair_bones": len(getattr(rig, "accessory_hair_names", ())),
+            "preserved_extra_bones": sorted(getattr(rig, "extra_selected_names", ())),
+            "preserve_extras": self.preserve_extras,
             "accessory_hair_scale_roots": list(getattr(rig, "accessory_hair_scale_roots", ())),
             "face_shape_enabled": self.face_shape,
             "face_shape_bones": list(getattr(rig, "head_face_scale_bones", ())),
@@ -1043,12 +1048,13 @@ def validate(model: pmx.Model, folder: Path):
     if len(set(names)) != nb:
         dup = sorted({x for x in names if names.count(x) > 1})
         raise ValueError("PMX 存在重名骨骼: " + ", ".join(dup[:10]))
-    # Accessory-slot hair keeps its real hair bone chains (they are required
-    # for the hair to follow the head and to remain animatable); those names
-    # can still carry Koikatsu's cf_/ct_ prefixes.
+    # Preserved accessory hair and skirt chains keep their real Koikatsu
+    # names (cf_/ct_); other internal cf_* skin/bust/face helpers must still
+    # have been folded onto the standard skeleton.
     leftovers = [n for n in names
                  if n.startswith(("cf_", "p_cf_", "ct_"))
-                 and not re.search(r"hair|髪", n, re.I)]
+                 and not (re.search(r"hair|髪", n, re.I)
+                          or n.startswith("cf_j_sk_"))]
     if leftovers:
         raise ValueError("PMX 仍含 KKBP 内部骨骼: " + ", ".join(leftovers[:10]))
     if not model.vertices or not model.faces:

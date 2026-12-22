@@ -206,6 +206,10 @@ class KKTOMMD_Settings(bpy.types.PropertyGroup):
         name='应用游戏脸型缩放',
         default=True,
         description='按 KKBP Importer 相同的逻辑读取 KK_EditBoneInfo 骨骼矩阵和 KK_FinalBoneInfo 局部姿态缩放，烘焙游戏脸型/体型；关闭则使用源 PMX 原始网格')
+    preserve_extras: BoolProperty(
+        name='保留裙子/配饰骨骼',
+        default=True,
+        description='保留 KKBP 的裙子链 cf_j_sk_*、配饰链 acs_*/N_move/ca_slot 及其锚点，并让对应顶点权重继续由这些骨骼驱动；关闭则合并到标准骨骼（旧行为）')
     clean_custom_normals: BoolProperty(
         name='清理自定义拆分法向',
         default=False,
@@ -255,7 +259,7 @@ class KKTOMMD_OT_convert(bpy.types.Operator):
             path, report = Converter(
                 source, destination, outfit=p.outfit, a_pose=p.a_pose, scale=p.scale,
                 eye_default=p.eye_default, apply_masks=p.apply_masks,
-                face_shape=p.face_shape
+                face_shape=p.face_shape, preserve_extras=p.preserve_extras
             ).run()
             p.result = str(path)
             p.summary = (f"{report['bones']} 根骨骼 · {report['morphs_count']} 个日文形态键 · "
@@ -450,6 +454,7 @@ class KKTOMMD_PT_panel(bpy.types.Panel):
         box.prop(p, 'scale')
         box.prop(p, 'eye_default')
         box.prop(p, 'face_shape')
+        box.prop(p, 'preserve_extras')
         box.prop(p, 'clean_custom_normals')
         box.prop(p, 'apply_masks')
         box.prop(p, 'import_scene')
