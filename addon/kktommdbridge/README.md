@@ -20,25 +20,25 @@ KKBP Exporter 是 Koikatsu 的 BepInEx 插件，原作者为 MediaMoots。需要
 - 设置 T-pose 到 A-pose、IK、骨骼局部轴和旋转付与
 - 生成 29 个日文形态键，并处理口型牙齿
 - 默认保持源 PMX 的睁眼网格与法线；可选手动烘焙游戏默认眼形
-- 按 KKBP Importer 9.x 的方式还原脸型：`KK_EditBoneInfo` 骨骼休息矩阵 + `KK_FinalBoneInfo` 局部姿态缩放，使用 Armature 蒙皮逻辑烘焙
+- 脸型/体型常驻自动匹配：`KK_EditBoneInfo` 骨骼休息矩阵 + `KK_FinalBoneInfo` 局部姿态缩放，使用 Armature 蒙皮逻辑烘焙（无需勾选）
 - 脸部/身体读取角色卡 `skinMainColor`/`skinSubColor`，眉毛读取 `eyebrowColor`，避免脸部泛白
 - 保留透明脸部叠层材质，并按贴图 alpha 透明显示；不删除面片
 - 默认保留源 PMX 的 Custom Split Normals（与 KKBP Importer 一致）；需要时可手动开启清理
 - 头发/服装等材质使用 MMD 中性默认值（反射 0、环境色 0.5）
-- 复制贴图并处理服装透明遮罩；可勾选关闭遮罩，使用 `pre_light` 完整贴图
+- 素体网格始终完整，不删除长袖下的身体手臂；关闭“应用透明遮罩”时使用 `pre_light` 完整贴图
 - 转换后可使用 MMD Tools 在 Blender 中检查模型
 - 生成的 PMX 已验证可在 MMD 9.32 中载入并播放 VMD
 
 ## 安装
 
-1. Blender 3.6–5.3 统一使用当前 Release 的传统插件包：在 `编辑 → 偏好设置 → 插件 → 安装` 中选择 `KKtoMMD_Bridge-1.18.0.zip`。
+1. Blender 3.6–5.3 统一使用当前 Release 的传统插件包：在 `编辑 → 偏好设置 → 插件 → 安装` 中选择 `KKtoMMD_Bridge-1.18.1.zip`。
 2. 启用 **KKtoMMD Bridge**。
 3. 安装并启用 MMD Tools：
    - Blender 3.6 使用 MMD Tools 2.10.2（传统插件）。
    - Blender 4.2+ 使用 MMD Tools 4.5.14 或更新版本（扩展）。如果之前启用过 MMD Tools 2.x，请先禁用/卸载旧版；插件会优先使用扩展版，并在检测到旧版 2.x 时自动切换。
 4. 如果 Blender 之前已经运行，请先完全退出再重新打开。
 
-> 从旧版本升级时直接安装 1.18.0 传统插件包即可。Blender 4.2+ 的扩展清单与构建脚本保留在源码中，但当前 Release 不发布扩展包。
+> 从旧版本升级时直接安装 1.18.1 传统插件包即可。Blender 4.2+ 的扩展清单与构建脚本保留在源码中，但当前 Release 不发布扩展包。
 
 ## 使用
 

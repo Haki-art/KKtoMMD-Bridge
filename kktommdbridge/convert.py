@@ -567,7 +567,10 @@ class Converter:
         self._add_geometry(final, base, 0, source, store)
         self._add_geometry(final, outfit, base_count, outfit_dir, store)
         self._apply_character_tones(final)
-        pruned_body_faces = _prune_hidden_body_arms(final, rig)
+        # Never delete cf_m_body arm faces.  Transparency/coverage is handled
+        # by the AM mask texture and the "应用透明遮罩" switch; the base body
+        # itself must remain a complete mesh in every mode.
+        pruned_body_faces = 0
         self._add_morphs(final, base, rig, final.vertices)
         final.bones = rig.bones
         self._fix_eye_geometry(final, base)

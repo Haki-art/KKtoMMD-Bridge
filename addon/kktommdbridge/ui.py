@@ -202,10 +202,6 @@ class KKTOMMD_Settings(bpy.types.PropertyGroup):
         name='应用透明遮罩',
         default=True,
         description='开启时按游戏 AM 遮罩裁掉被服装遮住的身体/衣物区域（防穿模）；关闭时使用 pre_light 完整贴图，不裁切透明遮罩')
-    face_shape: BoolProperty(
-        name='应用游戏脸型缩放',
-        default=True,
-        description='按 KKBP Importer 相同的逻辑读取 KK_EditBoneInfo 骨骼矩阵和 KK_FinalBoneInfo 局部姿态缩放，烘焙游戏脸型/体型；关闭则使用源 PMX 原始网格')
     preserve_extras: BoolProperty(
         name='保留裙子/配饰骨骼',
         default=True,
@@ -259,7 +255,7 @@ class KKTOMMD_OT_convert(bpy.types.Operator):
             path, report = Converter(
                 source, destination, outfit=p.outfit, a_pose=p.a_pose, scale=p.scale,
                 eye_default=p.eye_default, apply_masks=p.apply_masks,
-                face_shape=p.face_shape, preserve_extras=p.preserve_extras
+                face_shape=True, preserve_extras=p.preserve_extras
             ).run()
             p.result = str(path)
             p.summary = (f"{report['bones']} 根骨骼 · {report['morphs_count']} 个日文形态键 · "
@@ -453,7 +449,7 @@ class KKTOMMD_PT_panel(bpy.types.Panel):
         box.prop(p, 'a_pose', slider=True)
         box.prop(p, 'scale')
         box.prop(p, 'eye_default')
-        box.prop(p, 'face_shape')
+        box.label(text='脸型/体型：自动按 KKBP Importer 匹配', icon='INFO')
         box.prop(p, 'preserve_extras')
         box.prop(p, 'clean_custom_normals')
         box.prop(p, 'apply_masks')

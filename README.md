@@ -25,21 +25,21 @@ KKBP Exporter 是 Koikatsu 的 BepInEx 插件，原作者为 MediaMoots。需要
 - T-pose 转换为 A-pose，默认手臂角度 37.5°
 - 保留 VMD 使用的主骨骼，可播放含 `両目/左目/右目` 的动作
 - 默认保持 KKBP 原始睁眼网格和源 PMX 法线，与 MMD Tools / KKBP Importer 直接导入一致；需要时可手动开启“匹配游戏默认眼形”或“清理自定义拆分法向”
-- **脸型/体型按 KKBP Importer 9.x 的导入方式还原**：先用 `KK_EditBoneInfo.json` 恢复骨骼休息矩阵，再把 `KK_FinalBoneInfo.json` 的 **局部 `scale`** 作为姿态骨骼缩放，最后按 Armature 蒙皮烘焙。不是拿 `FinalBoneInfo` 的世界缩放/旋转另算一套
+- **脸型/体型固定按 KKBP Importer 9.x 的导入方式还原（常驻启用，无需勾选）**：先用 `KK_EditBoneInfo.json` 恢复骨骼休息矩阵，再把 `KK_FinalBoneInfo.json` 的 **局部 `scale`** 作为姿态骨骼缩放，最后按 Armature 蒙皮烘焙。不是拿 `FinalBoneInfo` 的世界缩放/旋转另算一套
 - 验证时用 MMD Tools 导入源 PMX、套用同一组 Edit/Final 骨骼矩阵与姿态缩放生成独立参考网格；圣娅/美代的脸部包围盒和轮廓与 KKBP Importer 参考一致
 - 保留游戏专用的透明脸部叠层材质（如 `mf_m_primmaterial`），按贴图 alpha 透明显示，不删除面片
 - 导入预览时默认保留源 PMX 的 Custom Split Normals（与 KKBP Importer 一致）；需要时可手动开启“清理自定义拆分法向”
 - 头发/服装等材质保持 MMD 中性默认值（反射 0/0/0、环境色 0.5/0.5/0.5）；脸部、身体和眉毛会读取角色卡中的 `skinMainColor`/`skinSubColor`、`eyebrowColor`，避免脸部泛白
 - 生成 29 个日文形态键，包括眼部、嘴部和眉毛表情
 - 修复口型牙齿：全部口型隐藏下排牙齿，`う/お/▲` 隐藏上排牙齿
-- 可自由勾选是否应用服装/身体透明遮罩：关闭时使用 `pre_light` 完整贴图，不裁掉被服装遮住的身体区域（可能穿模）；开启时保留原有防穿模遮罩
+- 素体网格始终保持完整（不再删除被长袖遮住的身体手臂面）；可自由勾选是否应用服装/身体透明遮罩：关闭时使用 `pre_light` 完整贴图、不裁掉任何身体区域；开启时按防穿模遮罩隐藏被服装遮住的身体区域
 - 处理贴图和材质
 - 支持在 Blender 中自动导入转换结果并预览
 
 ## 使用环境
 
 - **Blender 3.6 LTS – 5.3**
-  - 当前 Release 统一提供传统插件包 `KKtoMMD_Bridge-1.18.0.zip`，3.6–5.3 均可安装
+  - 当前 Release 统一提供传统插件包 `KKtoMMD_Bridge-1.18.1.zip`，3.6–5.3 均可安装
 - **MMD Tools**
   - Blender 3.6：MMD Tools 2.10.2（传统插件）
   - Blender 4.2 – 5.3：MMD Tools 4.5.14 或更新版本（扩展）
@@ -51,7 +51,7 @@ KKBP Exporter 是 Koikatsu 的 BepInEx 插件，原作者为 MediaMoots。需要
 
 ## 安装与使用
 
-1. 从 [Releases](https://github.com/Haki-art/KKtoMMD-Bridge/releases/) 下载 `KKtoMMD_Bridge-1.18.0.zip`。
+1. 从 [Releases](https://github.com/Haki-art/KKtoMMD-Bridge/releases/) 下载 `KKtoMMD_Bridge-1.18.1.zip`。
 2. 在 `编辑 → 偏好设置 → 插件 → 安装` 中选择该 ZIP，并启用 **KKtoMMD Bridge**；Blender 3.6–5.3 均使用这一传统安装方式。
 3. 安装并启用 **MMD Tools**（3.6 用 2.10.2；4.2+ 用 4.5.14+）。
 4. 在 3D 视图按 `N`，打开 **KKtoMMD Bridge** 标签页。
