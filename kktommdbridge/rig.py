@@ -1305,10 +1305,13 @@ class RigBuilder:
                       ik_links=[(f"{prefix}足首", None, None)])
 
         # Preserve skirt/accessory chains selected above.  Other cf_* skin,
-        # bust, face helper and accessory junk bones are still dropped and
-        # their weights are folded into the nearest standard ancestor.
+        # face helper and accessory junk bones are still dropped and their
+        # weights are folded into the nearest standard ancestor.
         # Accessory hair is part of extra_selected_bones as well.
         self.extra_source_to_final = {}
+        # Chests are handled separately below so their final names follow the
+        # reference MMD naming (左胸 / 右胸) with KK's three segments numbered.
+        self._add_chest_bones(S)
         for src_i in sorted(getattr(self, "extra_selected_bones", set())):
             src = self.source_bones[src_i]
             name = src.name
@@ -1336,6 +1339,59 @@ class RigBuilder:
             self._add(name, parent_name, tuple(x * S for x in self.pos(name)), source=name)
             self.extra_source_to_final[name] = name
         self.accessory_hair_extra_start = len(self.spec_by_name) - len(self.extra_source_to_final)
+
+    def _add_chest_bones(self, scale):
+        """Preserve KK's three-segment chest as reference-named MMD bones.
+
+        The reference MMD model uses 左胸/左胸先 (and right-hand equivalents).
+        KK has three chest segments, so the final bones are 左胸01..03 and
+        right-hand counterparts, plus 左胸先/右胸先 for the nipple tip.  The
+        actual skin weights live on cf_s_bust01..03, not on cf_j_bust; both
+        are remapped to the preserved segment bones.
+        """
+        self.chest_source_to_final = {}
+        self.chest_final_names = []
+        for side, (prefix, _sign) in SIDES.items():
+            parent = "上半身2"
+            for segment in (1, 2, 3):
+                control = f"cf_j_bust0{segment}_{side}"
+                weight_source = f"cf_s_bust0{segment}_{side}"
+                if control not in self.by_name and weight_source not in self.by_name:
+                    continue
+                final = f"{prefix}胸0{segment}"
+                if control in self.by_name:
+                    self._add(final, parent,
+                              tuple(x * scale for x in self.pos(control)),
+                              source=control)
+                elif final not in self.spec_by_name:
+                    # Keep the chain valid even if only the weighted helper
+                    # exists in a source export.
+                    self._add(final, parent,
+                              tuple(x * scale for x in self.pos(weight_source)),
+                              source=weight_source)
+                parent = final
+                self.chest_final_names.append(final)
+                for src in (control, weight_source,
+                            f"cf_j_bust0{segment}_{side}_01"):
+                    if src in self.by_name:
+                        self.chest_source_to_final[src] = final
+
+            tip_control = f"cf_j_bnip02_{side}"
+            if tip_control in self.by_name:
+                final = f"{prefix}胸先"
+                self._add(final, parent,
+                          tuple(x * scale for x in self.pos(tip_control)),
+                          source=tip_control)
+                self.chest_final_names.append(final)
+                for src in (
+                    tip_control, f"cf_j_bnip02root_{side}",
+                    f"cf_s_bnip01_{side}", f"cf_s_bnip015_{side}",
+                    f"cf_s_bnip025_{side}", f"cf_s_bnip02_{side}",
+                    f"cf_s_bnipacc_{side}", f"cf_d_bnip01_{side}",
+                ):
+                    if src in self.by_name:
+                        self.chest_source_to_final[src] = final
+        self.extra_source_to_final.update(self.chest_source_to_final)
 
     # ------------------------------------------------------------------
     # final bone ordering and source index maps
@@ -1485,7 +1541,7 @@ class RigBuilder:
         # helper joints, so animating them does not break at a removed parent.
         hair_keep = {self.final_index[n] for n in self.accessory_hair_names
                      if n in self.final_index}
-        extra_keep = {self.final_index[n] for n in self.extra_selected_names
+        extra_keep = {self.final_index[n] for n in self.extra_source_to_final.values()
                       if n in self.final_index}
         removable = extras_old - weighted - hair_keep - extra_keep
         keep = set(range(len(old_bones))) - removable
@@ -1761,5 +1817,7 @@ class RigBuilder:
                 1 for n in self.extra_selected_names
                 if n.startswith(("acs_", "N_move", "N_chouisei", "ca_slot",
                                  "a_n_"))),
+            "preserved_chest_bones": len(getattr(self, "chest_final_names", [])),
+            "chest_bones": list(getattr(self, "chest_final_names", [])),
             "missing_required_vmd_bones": self.missing_required(),
         }

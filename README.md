@@ -19,7 +19,8 @@ KKBP Exporter 是 Koikatsu 的 BepInEx 插件，原作者为 MediaMoots。需要
 
 - 读取 KKBP 角色根目录，生成 PMX 2.0 并复制贴图
 - 以 92 根 MMD 标准骨骼为基础；额外保留裙子链 `cf_j_sk_*`、配饰链 `acs_*`/`N_move`/`N_chouisei`/`ca_slot*` 及其锚点，对应顶点权重继续由这些骨骼驱动；**所有头发骨骼链**（包括 N_move/ca_slot 下 root/joint 形式的配饰头发）完整保留
-- 其他 `cf_*` 皮肤、胸部、脸型辅助骨仍会合并到标准骨骼；胸部等没有独立 MMD 骨骼
+- **胸部骨骼单独保留**：按参考 PMX 的胸部命名，KK 的三段胸部命名为 `左胸01` / `左胸02` / `左胸03`、`右胸01` / `右胸02` / `右胸03`，乳头端为 `左胸先` / `右胸先`；`cf_s_bust01..03` 与 `cf_s_bnip*` 的权重直接映射到这些骨骼，不再合并到 `上半身2`
+- 其他 `cf_*` 皮肤、脸型辅助骨仍会合并到标准骨骼
 - 修正 Asuna 等角色的 `cf_m_hair_f_ryl_*` 前发材质：其 pre_light 贴图带暗色/透明卡片，直接作为 MMD 贴图会导致前发消失；现在这类头发使用源材质 diffuse 颜色并保持不透明
 - 可在面板关闭“保留裙子/配饰骨骼”，关闭后不再保留裙子和配饰链；头发骨骼链仍始终保留
 - 标准骨骼指向、局部轴、IK、扭转辅助骨和肩部辅助骨按参考 PMX 设置
@@ -40,7 +41,7 @@ KKBP Exporter 是 Koikatsu 的 BepInEx 插件，原作者为 MediaMoots。需要
 ## 使用环境
 
 - **Blender 3.6 LTS – 5.3**
-  - 当前 Release 统一提供传统插件包 `KKtoMMD_Bridge-1.18.2.zip`，3.6–5.3 均可安装
+  - 当前 Release 统一提供传统插件包 `KKtoMMD_Bridge-1.18.3.zip`，3.6–5.3 均可安装
 - **MMD Tools**
   - Blender 3.6：MMD Tools 2.10.2（传统插件）
   - Blender 4.2 – 5.3：MMD Tools 4.5.14 或更新版本（扩展）
@@ -52,7 +53,7 @@ KKBP Exporter 是 Koikatsu 的 BepInEx 插件，原作者为 MediaMoots。需要
 
 ## 安装与使用
 
-1. 从 [Releases](https://github.com/Haki-art/KKtoMMD-Bridge/releases/) 下载 `KKtoMMD_Bridge-1.18.2.zip`。
+1. 从 [Releases](https://github.com/Haki-art/KKtoMMD-Bridge/releases/) 下载 `KKtoMMD_Bridge-1.18.3.zip`。
 2. 在 `编辑 → 偏好设置 → 插件 → 安装` 中选择该 ZIP，并启用 **KKtoMMD Bridge**；Blender 3.6–5.3 均使用这一传统安装方式。
 3. 安装并启用 **MMD Tools**（3.6 用 2.10.2；4.2+ 用 4.5.14+）。
 4. 在 3D 视图按 `N`，打开 **KKtoMMD Bridge** 标签页。
@@ -73,7 +74,7 @@ KKBP Exporter 是 Koikatsu 的 BepInEx 插件，原作者为 MediaMoots。需要
 ## 已知限制
 
 - 不生成物理刚体和关节。
-- 裙子链和配饰链已保留；胸部、其他 `cf_s_*`/`cf_d_*` 皮肤辅助骨仍没有独立骨骼，权重会合并到最近的 MMD 标准骨。
+- 裙子链、配饰链和胸部分段骨骼已保留；其他 `cf_s_*`/`cf_d_*` 皮肤辅助骨仍没有独立骨骼，权重会合并到最近的 MMD 标准骨。
 - 不包含 VMD 导入功能；VMD 仅用于验证模型兼容性。
 - Blender 4.0/4.1 可以使用传统插件包进行转换，但不在本版本 MMD Tools 4.5 扩展的预览导入支持范围内。
 - 使用 KKBP 的 `pre_light` 贴图时，不同角色的明暗细节可能略有差异。
