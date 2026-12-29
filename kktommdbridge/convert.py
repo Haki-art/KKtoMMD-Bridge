@@ -646,8 +646,18 @@ class Converter:
             cursor += n_faces
             if not faces or count == 0 or HIDDEN_MATERIAL.search(sm.name):
                 continue
-            tex = store.resolve(sm.name, folder)
+            low = sm.name.lower()
+            # Some KA hair-front materials (Asuna: cf_m_hair_f_ryl_002_00)
+            # have a dark/transparent pre_light texture.  The game uses the
+            # material's diffuse plus shader masks, so using that pre_light as
+            # an MMD base texture makes the whole fringe transparent.  Use the
+            # source diffuse color without the alpha card for those materials.
+            ryl_hair = "hair" in low and "ryl" in low
+            tex = -1 if ryl_hair else store.resolve(sm.name, folder)
             mat = self._make_material(sm, tex)
+            if ryl_hair:
+                mat.diffuse = tuple(sm.diffuse)
+                mat.edge = False
             mat.face_count = count
             final.materials.append(mat)
             for a, b, c in faces:
@@ -683,7 +693,7 @@ class Converter:
         m.drop_shadow = not any(t in low for t in ("eyeline", "hitomi", "sirome", "namida"))
         m.self_shadow_map = m.drop_shadow
         m.self_shadow = m.drop_shadow
-        m.edge = not any(t in low for t in NO_EDGE)
+        m.edge = not any(t in low for t in NO_EDGE) and "hair" not in low
         m.edge_color = (0.20, 0.14, 0.14, 1.0)
         m.edge_size = 0.32
         m.texture = texture

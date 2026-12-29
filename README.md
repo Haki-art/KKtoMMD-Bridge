@@ -18,9 +18,10 @@ KKBP Exporter 是 Koikatsu 的 BepInEx 插件，原作者为 MediaMoots。需要
 ## 主要功能
 
 - 读取 KKBP 角色根目录，生成 PMX 2.0 并复制贴图
-- 以 92 根 MMD 标准骨骼为基础；额外保留裙子链 `cf_j_sk_*`、配饰链 `acs_*`/`N_move`/`N_chouisei`/`ca_slot*` 及其锚点，对应顶点权重继续由这些骨骼驱动；饰品栏头发骨骼链同样保留
+- 以 92 根 MMD 标准骨骼为基础；额外保留裙子链 `cf_j_sk_*`、配饰链 `acs_*`/`N_move`/`N_chouisei`/`ca_slot*` 及其锚点，对应顶点权重继续由这些骨骼驱动；**所有头发骨骼链**（包括 N_move/ca_slot 下 root/joint 形式的配饰头发）完整保留
 - 其他 `cf_*` 皮肤、胸部、脸型辅助骨仍会合并到标准骨骼；胸部等没有独立 MMD 骨骼
-- 可在面板关闭“保留裙子/配饰骨骼”，关闭后恢复 1.17 的 92 标准骨骼行为（饰品头发仍保留）
+- 修正 Asuna 等角色的 `cf_m_hair_f_ryl_*` 前发材质：其 pre_light 贴图带暗色/透明卡片，直接作为 MMD 贴图会导致前发消失；现在这类头发使用源材质 diffuse 颜色并保持不透明
+- 可在面板关闭“保留裙子/配饰骨骼”，关闭后不再保留裙子和配饰链；头发骨骼链仍始终保留
 - 标准骨骼指向、局部轴、IK、扭转辅助骨和肩部辅助骨按参考 PMX 设置
 - T-pose 转换为 A-pose，默认手臂角度 37.5°
 - 保留 VMD 使用的主骨骼，可播放含 `両目/左目/右目` 的动作
@@ -39,7 +40,7 @@ KKBP Exporter 是 Koikatsu 的 BepInEx 插件，原作者为 MediaMoots。需要
 ## 使用环境
 
 - **Blender 3.6 LTS – 5.3**
-  - 当前 Release 统一提供传统插件包 `KKtoMMD_Bridge-1.18.1.zip`，3.6–5.3 均可安装
+  - 当前 Release 统一提供传统插件包 `KKtoMMD_Bridge-1.18.2.zip`，3.6–5.3 均可安装
 - **MMD Tools**
   - Blender 3.6：MMD Tools 2.10.2（传统插件）
   - Blender 4.2 – 5.3：MMD Tools 4.5.14 或更新版本（扩展）
@@ -51,7 +52,7 @@ KKBP Exporter 是 Koikatsu 的 BepInEx 插件，原作者为 MediaMoots。需要
 
 ## 安装与使用
 
-1. 从 [Releases](https://github.com/Haki-art/KKtoMMD-Bridge/releases/) 下载 `KKtoMMD_Bridge-1.18.1.zip`。
+1. 从 [Releases](https://github.com/Haki-art/KKtoMMD-Bridge/releases/) 下载 `KKtoMMD_Bridge-1.18.2.zip`。
 2. 在 `编辑 → 偏好设置 → 插件 → 安装` 中选择该 ZIP，并启用 **KKtoMMD Bridge**；Blender 3.6–5.3 均使用这一传统安装方式。
 3. 安装并启用 **MMD Tools**（3.6 用 2.10.2；4.2+ 用 4.5.14+）。
 4. 在 3D 视图按 `N`，打开 **KKtoMMD Bridge** 标签页。

@@ -473,6 +473,14 @@ class RigBuilder:
         MMD and Blender users can pose skirts and accessories.
         """
         selected = set(getattr(self, "accessory_hair_bones", set()))
+        # Hair chains are not tied to a single accessory-root naming scheme.
+        # Asuna, for example, stores the fringe under N_move/ca_slot/*root*
+        # chains without a "0...hair" root.  Keep every source hair/髪 bone so
+        # the fringe and its controls survive in the final skeleton.
+        for i, bone in enumerate(self.source_bones):
+            if re.search(r"hair|髪", bone.name, re.I):
+                selected.add(i)
+
         if self.preserve_extras:
             weighted = set()
             for model in self.models:
@@ -492,12 +500,20 @@ class RigBuilder:
                     if bone.name.startswith("cf_j_sk_"):
                         selected.add(i)
             if has_accessory:
+                accessory_roots = set()
                 for i, bone in enumerate(self.source_bones):
                     name = bone.name
                     if name.startswith(("acs_", "N_move", "N_chouisei", "ca_slot")):
                         selected.add(i)
+                        accessory_roots.add(i)
                     elif name.startswith("a_n_") and name in weighted:
                         selected.add(i)
+                # Accessory hair is often weighted to root/joint chains
+                # (root 18150 -> joint1..jointN) whose names do not contain
+                # "hair".  Keep the complete accessory subtree, not just the
+                # N_move/ca_slot parents.
+                for i in list(accessory_roots):
+                    selected |= self._descendants(i)
 
         # Keep the non-cf_ anchor/slot ancestors that connect an accessory to
         # the body (a_n_headside, ca_slot, N_chouisei, N_move, ...).  Stop at
