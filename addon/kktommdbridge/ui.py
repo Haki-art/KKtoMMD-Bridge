@@ -232,6 +232,11 @@ class KKTOMMD_OT_convert(bpy.types.Operator):
 
     def execute(self, context):
         p = context.scene.kktommdbridge_settings
+        # A failed retry must not display the previous conversion as its result.
+        p.result = ''
+        p.summary = ''
+        p.notice = ''
+        p.armature = None
         if not p.source.strip():
             self.report({'ERROR'}, '请先选择 KKBP 导出的角色根目录')
             return {'CANCELLED'}
@@ -246,7 +251,7 @@ class KKTOMMD_OT_convert(bpy.types.Operator):
         stamp = datetime.now().strftime('%Y%m%d_%H%M%S')
         destination = output_root / f'{label}_{stamp}'
         if destination.exists():
-            destination = output_root / f'{label}_{stamp}_%f'
+            destination = output_root / f'{label}_{stamp}_{datetime.now():%f}'
 
         win = getattr(context, 'window', None)
         if win:
@@ -481,7 +486,7 @@ class KKTOMMD_PT_panel(bpy.types.Panel):
 
         box = layout.box()
         box.label(text='转换内容', icon='INFO')
-        box.label(text='· 只保留 MMD 标准骨骼（删除全部 cf_* 杂骨）')
+        box.label(text='· MMD 标准骨骼和头发骨骼，可保留裙子与配饰骨骼')
         box.label(text='· 骨骼指向按标准 PMX 参考模型设置')
         box.label(text='· T-pose → A-pose（默认 37.5°）')
         box.label(text='· 四肢 IK / 腕捩 / 肩P / 両目')

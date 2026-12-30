@@ -5,11 +5,12 @@ import json
 import math
 import re
 import shutil
+import tempfile
 from collections import defaultdict
 from pathlib import Path
 
 from . import pmx
-from .rig import FINGER_BASE, RigBuilder
+from .rig import FINGER_BASE, RigBuilder, is_accessory_bone
 from .texproc import apply_alpha_mask, bpy_available
 
 # Materials which only carry helper geometry / hidden layers in the game.
@@ -514,6 +515,7 @@ class Converter:
         return {}
 
     def run(self):
+        self.report = {}
         source = self.source
         if not (source / "model.pmx").is_file():
             raise ValueError("所选目录中没有 model.pmx，请选择 KKBP 导出的角色根目录。")
@@ -536,7 +538,23 @@ class Converter:
         if not base.vertices or not base.faces:
             raise ValueError("源 PMX 没有网格。")
 
-        self.destination.mkdir(parents=True, exist_ok=False)
+        # Validate the actual serialized PMX and textures before exposing a
+        # result folder. An interrupted export must not look like a success.
+        self.destination.parent.mkdir(parents=True, exist_ok=True)
+        if self.destination.exists():
+            raise FileExistsError(f"输出目录已存在: {self.destination}")
+        with tempfile.TemporaryDirectory(prefix=".kktommd-", dir=self.destination.parent) as tmp:
+            staging = Path(tmp) / "output"
+            staging.mkdir()
+            report = self._convert(base, outfit, outfit_dir, staging)
+            if self.destination.exists():
+                raise FileExistsError(f"输出目录已存在: {self.destination}")
+            staging.rename(self.destination)
+        self.report = report
+        return self.destination / "model.pmx", report
+
+    def _convert(self, base, outfit, outfit_dir: Path, staging: Path):
+        source = self.source
         rig = RigBuilder(base, outfit, self.a_pose, self.scale,
                          bone_scales=self._load_bone_scales(),
                          face_shape=self.face_shape,
@@ -561,7 +579,7 @@ class Converter:
         final.vertices.extend(rig.final_vertex(v) for v in outfit.vertices)
         self._load_character_tones()
 
-        store = TextureStore(self.destination, source, outfit_dir,
+        store = TextureStore(staging, source, outfit_dir,
                              int(re.match(r"Outfit\s+(\d+)", outfit_dir.name, re.I).group(1)),
                              apply_masks=self.apply_masks)
         self._add_geometry(final, base, 0, source, store)
@@ -582,13 +600,13 @@ class Converter:
         if not final.faces or not final.materials:
             raise ValueError("转换后没有可用网格/材质。")
         self._check_material_face_counts(final)
-        if any(not (self.destination / t).is_file() for t in final.textures):
+        if any(not (staging / t).is_file() for t in final.textures):
             raise ValueError("贴图复制后校验失败。")
 
-        out_path = self.destination / "model.pmx"
+        out_path = staging / "model.pmx"
         pmx.save(out_path, final)
         reloaded = pmx.load(out_path)
-        report = validate(reloaded, self.destination)
+        report = validate(reloaded, staging)
         empty_twists = [name for name, count in report["twist_weighted_vertices"].items()
                         if count == 0]
         if empty_twists:
@@ -625,10 +643,9 @@ class Converter:
             "game_default_eyes": self.eye_default_report,
             "format": "PMX 2.0 / UTF-16LE",
         })
-        self.report = report
-        (self.destination / "report.json").write_text(
+        (staging / "report.json").write_text(
             json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-        return out_path, report
+        return report
 
     # ------------------------------------------------------------------
     @staticmethod
@@ -1065,13 +1082,13 @@ def validate(model: pmx.Model, folder: Path):
     if len(set(names)) != nb:
         dup = sorted({x for x in names if names.count(x) > 1})
         raise ValueError("PMX 存在重名骨骼: " + ", ".join(dup[:10]))
-    # Preserved accessory hair and skirt chains keep their real Koikatsu
-    # names (cf_/ct_); other internal cf_* skin/bust/face helpers must still
-    # have been folded onto the standard skeleton.
-    leftovers = [n for n in names
+    # Hair, skirt and slot-attached cf_acs_ bones keep their KKBP names.
+    # Internal skin/bust/face helpers must still be folded onto the rig.
+    leftovers = [n for i, n in enumerate(names)
                  if n.startswith(("cf_", "p_cf_", "ct_"))
                  and not (re.search(r"hair|髪", n, re.I)
-                          or n.startswith("cf_j_sk_"))]
+                          or n.startswith("cf_j_sk_")
+                          or is_accessory_bone(model.bones, i))]
     if leftovers:
         raise ValueError("PMX 仍含 KKBP 内部骨骼: " + ", ".join(leftovers[:10]))
     if not model.vertices or not model.faces:

@@ -23,6 +23,8 @@ KKBP Exporter 是 Koikatsu 的 BepInEx 插件，原作者为 MediaMoots。需要
 - 其他 `cf_*` 皮肤、脸型辅助骨仍会合并到标准骨骼
 - 修正 Asuna 等角色的 `cf_m_hair_f_ryl_*` 前发材质：其 pre_light 贴图带暗色/透明卡片，直接作为 MMD 贴图会导致前发消失；现在这类头发使用源材质 diffuse 颜色并保持不透明
 - 可在面板关闭“保留裙子/配饰骨骼”，关闭后不再保留裙子和配饰链；头发骨骼链仍始终保留
+- 配饰槽下的 `cf_acs_*` 骨骼（包括经头发骨连接的蝴蝶结）可保留原名和父子关系。遇到此类骨骼无需关闭“保留裙子/配饰骨骼”
+- 插件在临时目录中回读并校验 PMX 和贴图，写完 `report.json` 后才生成正式结果目录。转换失败会清空面板上一次的完成信息，保留以前导出的文件
 - 标准骨骼指向、局部轴、IK、扭转辅助骨和肩部辅助骨按参考 PMX 设置
 - 按肩、肘、腕的相对位置分配手臂和衣袖的捩骨权重。左右各有 `腕捩`、`手捩` 两根主骨和各自的 1–3 号辅助骨，辅助骨分别继承 25%、50%、75% 的旋转
 - T-pose 转换为 A-pose，默认手臂角度 37.5°
@@ -42,7 +44,7 @@ KKBP Exporter 是 Koikatsu 的 BepInEx 插件，原作者为 MediaMoots。需要
 ## 使用环境
 
 - **Blender 3.6 LTS – 5.3**
-  - 当前 Release 统一提供传统插件包 `KKtoMMD_Bridge-1.18.4.zip`，3.6–5.3 均可安装
+  - 当前 Release 统一提供传统插件包 `KKtoMMD_Bridge-1.18.5.zip`，3.6–5.3 均可安装
 - **MMD Tools**
   - Blender 3.6：MMD Tools 2.10.2（传统插件）
   - Blender 4.2 – 5.3：MMD Tools 4.5.14 或更新版本（扩展）
@@ -54,7 +56,7 @@ KKBP Exporter 是 Koikatsu 的 BepInEx 插件，原作者为 MediaMoots。需要
 
 ## 安装与使用
 
-1. 从 [Releases](https://github.com/Haki-art/KKtoMMD-Bridge/releases/) 下载 `KKtoMMD_Bridge-1.18.4.zip`。
+1. 从 [Releases](https://github.com/Haki-art/KKtoMMD-Bridge/releases/) 下载 `KKtoMMD_Bridge-1.18.5.zip`。
 2. 在 `编辑 → 偏好设置 → 插件 → 安装` 中选择该 ZIP，并启用 **KKtoMMD Bridge**；Blender 3.6–5.3 均使用这一传统安装方式。
 3. 安装并启用 **MMD Tools**（3.6 用 2.10.2；4.2+ 用 4.5.14+）。
 4. 在 3D 视图按 `N`，打开 **KKtoMMD Bridge** 标签页。
@@ -73,6 +75,7 @@ KKBP Exporter 是 Koikatsu 的 BepInEx 插件，原作者为 MediaMoots。需要
 - `tools/`：开发和验证脚本
   - `build_addon_packages.py`：生成传统插件包和扩展包（当前 Release 只上传传统包）
   - 运行 `python tools/test_arm_twist.py` 可用合成骨架检查手臂权重、左右对称和 PMX 写入回读，无需游戏或 Blender
+  - 运行 `python tools/test_accessories.py` 可检查配饰链的识别、权重、开关及 PMX 回读校验
   - 运行 `python tools/inspect_twist_helpers.py model.pmx` 可检查实际网格使用的 16 根捩骨。缺骨或没有绑定顶点时，脚本以非零状态退出
 - `README.md`：项目说明
 

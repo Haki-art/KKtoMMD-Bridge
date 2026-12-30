@@ -49,6 +49,31 @@ DIGIT = "０１２３"
 # source side, standard side prefix, sign of X for the A-pose rotation
 SIDES = {"L": ("左", -1.0), "R": ("右", 1.0)}
 
+ACCESSORY_ROOT_PREFIXES = ("acs_", "N_move", "N_chouisei", "ca_slot")
+
+
+def is_accessory_bone(bones: list[pmx.Bone], index: int) -> bool:
+    """Recognize KKBP attachments in either the source or the saved PMX.
+
+    Ribbon joints such as cf_acs_10_ribon_00 can sit several hair joints
+    below a slot and have no direct weights. Only accept the cf_acs_ prefix
+    when an actual accessory root occurs in the parent chain.
+    """
+    bone = bones[index]
+    if bone.name.startswith(ACCESSORY_ROOT_PREFIXES + ("a_n_",)):
+        return True
+    if not bone.name.startswith("cf_acs_"):
+        return False
+    seen = {index}
+    parent = bone.parent
+    while 0 <= parent < len(bones) and parent not in seen:
+        seen.add(parent)
+        ancestor = bones[parent]
+        if ancestor.name.startswith(ACCESSORY_ROOT_PREFIXES):
+            return True
+        parent = ancestor.parent
+    return False
+
 
 def _finger_names(prefix: str, kind: str) -> list[str]:
     jp, start = FINGER_BASE[kind]
@@ -514,8 +539,7 @@ class RigBuilder:
             has_skirt = any(name.startswith("cf_j_sk_") for name in weighted)
             has_accessory = (
                 bool(getattr(self, "accessory_hair_roots", ()))
-                or any(name.startswith(("acs_", "N_move", "N_chouisei",
-                                        "ca_slot", "a_n_"))
+                or any(is_accessory_bone(self.source_bones, self.by_name[name])
                        for name in weighted)
             )
             if has_skirt:
@@ -526,7 +550,7 @@ class RigBuilder:
                 accessory_roots = set()
                 for i, bone in enumerate(self.source_bones):
                     name = bone.name
-                    if name.startswith(("acs_", "N_move", "N_chouisei", "ca_slot")):
+                    if name.startswith(ACCESSORY_ROOT_PREFIXES):
                         selected.add(i)
                         accessory_roots.add(i)
                     elif name.startswith("a_n_") and name in weighted:
@@ -1782,8 +1806,7 @@ class RigBuilder:
                                           if n.startswith("cf_j_sk_")),
             "preserved_accessory_bones": sum(
                 1 for n in self.extra_selected_names
-                if n.startswith(("acs_", "N_move", "N_chouisei", "ca_slot",
-                                 "a_n_"))),
+                if is_accessory_bone(self.source_bones, self.by_name[n])),
             "preserved_chest_bones": len(getattr(self, "chest_final_names", [])),
             "chest_bones": list(getattr(self, "chest_final_names", [])),
             "missing_required_vmd_bones": self.missing_required(),

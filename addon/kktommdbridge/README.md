@@ -17,6 +17,8 @@ KKBP Exporter 是 Koikatsu 的 BepInEx 插件，原作者为 MediaMoots。需要
 - 保留 92 根 MMD 标准骨骼和标准辅助骨
 - 额外保留裙子链 `cf_j_sk_*`、配饰链 `acs_*`/`N_move`/`N_chouisei`/`ca_slot*` 及其锚点；对应裙子/配饰顶点权重继续由这些骨骼驱动（可在面板关闭）
 - 所有头发骨骼链（包括 N_move/ca_slot 下 root/joint 形式的配饰头发）完整保留，并烘焙饰品根骨骼及 N_move 附件缩放
+- 配饰槽中的 `cf_acs_*` 骨骼（包括经头发骨连接的蝴蝶结）可正常转换，无需关闭“保留裙子/配饰骨骼”
+- 回读校验通过并写完 `report.json` 后才生成正式结果目录。转换失败会清空面板上一次的完成信息，保留以前导出的文件
 - 胸部骨骼单独保留：`左胸01/02/03`、`右胸01/02/03`，乳头端 `左胸先`/`右胸先`；`cf_s_bust*`/`cf_s_bnip*` 权重映射到对应骨骼，不再合并到 `上半身2`
 - 修正 `cf_m_hair_f_ryl_*` 前发材质：不再把带透明卡片的暗色 pre_light 贴图直接当作 MMD 贴图，改用源材质 diffuse 颜色，前发正常显示
 - 设置 T-pose 到 A-pose、IK、骨骼局部轴和旋转付与
@@ -34,7 +36,7 @@ KKBP Exporter 是 Koikatsu 的 BepInEx 插件，原作者为 MediaMoots。需要
 
 ## 安装
 
-1. Blender 3.6–5.3 统一使用当前 Release 的传统插件包：在 `编辑 → 偏好设置 → 插件 → 安装` 中选择 `KKtoMMD_Bridge-1.18.4.zip`。
+1. Blender 3.6–5.3 统一使用当前 Release 的传统插件包：在 `编辑 → 偏好设置 → 插件 → 安装` 中选择 `KKtoMMD_Bridge-1.18.5.zip`。
 2. 启用 **KKtoMMD Bridge**。
 3. 安装并启用 MMD Tools：
    - Blender 3.6 使用 MMD Tools 2.10.2（传统插件）。
