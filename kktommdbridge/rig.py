@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 import math
 import re
+from bisect import bisect_right
 from collections import defaultdict
 from dataclasses import dataclass, field
 
@@ -162,28 +163,53 @@ REFERENCE_LOCAL_AXES = {
 }
 
 
-# Parameterised arm-weight distribution taken from the supplied reference
-# model.  Upper-arm rows are t = (i+0.5)/6; forearm rows are t = 1+(i+0.5)/6,
-# where t runs from shoulder to elbow to wrist.  Blending the rows gives the
-# same smooth twist spread as the reference model and keeps layered sleeves
-# (body, inner shirt, jacket) deforming together.  The target's low-poly
-# sleeves subsequently fold the twist-bone part onto 腕 / ひじ.
-ARM_PROFILE_UPPER = (
-    {"腕": .99, "腕捩1": .01},
-    {"腕": .45, "腕捩1": .55},
-    {"腕捩1": .57, "腕捩2": .43},
-    {"腕捩1": .02, "腕捩2": .71, "腕捩3": .27},
-    {"腕捩": .09, "腕捩2": .15, "腕捩3": .76},
-    {"腕捩": .73, "腕捩3": .12, "ひじ": .15},
+# Normalized longitudinal stations from the TDA-style reference skin. Both
+# sides and all sleeve layers share the same curve. t = 0 at the shoulder,
+# 1 at the elbow and 2 at the wrist. Keep a single elbow transition so that
+# switching from the upper arm to the forearm does not jump between bones.
+# Weights are fractions of the arm's share, excluding e.g. the shoulder.
+# Between rings, blend adjacent rotations to limit pinching at large angles.
+# The elbow transition and first forearm ring also use three-way blends.
+ARM_PROFILE = (
+    (0.128, {"腕": 1.0}),
+    (0.182, {"腕": 17/19, "腕捩1": 2/19}),  # .85/.10 with .05 on the shoulder
+    (0.258, {"腕": .40, "腕捩1": .60}),
+    (0.339, {"腕捩1": 1.0}),
+    (0.349, {"腕捩1": .95, "腕捩2": .05}),
+    (0.494, {"腕捩1": .15, "腕捩2": .85}),
+    (0.529, {"腕捩2": 1.0}),
+    (0.644, {"腕捩2": .50, "腕捩3": .50}),
+    (0.734, {"腕捩3": 1.0}),
+    (0.832, {"腕捩3": .45, "腕捩": .55}),
+    (0.896, {"腕捩": 1.0}),
+    (0.899, {"腕捩": .98, "ひじ": .02}),
+    (0.923, {"腕捩": .90, "ひじ": .10}),
+    (0.960, {"腕捩": .81, "ひじ": .19}),
+    (0.990, {"腕捩": .67, "ひじ": .33}),
+    (1.000, {"腕捩": .61, "ひじ": .39}),
+    (1.020, {"腕捩": .47, "ひじ": .53}),
+    (1.045, {"腕捩": .28, "ひじ": .72}),
+    (1.071, {"腕捩": .13, "ひじ": .87}),
+    (1.085, {"腕捩": .11, "ひじ": .89}),
+    (1.104, {"ひじ": .82, "手捩1": .18}),
+    (1.136, {"ひじ": .66, "手捩1": .34}),
+    (1.171, {"ひじ": .49, "手捩1": .51}),
+    (1.249, {"ひじ": .09, "手捩1": .91}),
+    (1.267, {"ひじ": .05, "手捩1": .85, "手捩2": .10}),
+    (1.290, {"手捩1": .90, "手捩2": .10}),
+    (1.420, {"手捩1": .50, "手捩2": .50}),
+    (1.517, {"手捩2": 1.0}),
+    (1.663, {"手捩2": .25, "手捩3": .75}),
+    (1.723, {"手捩3": 1.0}),
+    (1.814, {"手捩3": .50, "手捩": .50}),
+    (1.904, {"手捩": 1.0}),
+    (1.913, {"手捩": .95, "手首": .05}),
+    (1.968, {"手捩": .70, "手首": .30}),
+    (2.008, {"手捩": .35, "手首": .65}),
+    (2.054, {"手捩": .13, "手首": .87}),
+    (2.100, {"手首": 1.0}),
 )
-ARM_PROFILE_FORE = (
-    {"ひじ": .82, "手捩": .17, "手捩1": .01},
-    {"ひじ": .31, "手捩1": .69},
-    {"手捩1": .63, "手捩2": .37},
-    {"手捩2": .69, "手捩3": .30},
-    {"手捩": .06, "手捩2": .09, "手捩3": .85},
-    {"ひじ": .10, "手捩": .30, "手捩3": .09, "手首": .51},
-)
+ARM_STATIONS = tuple(t for t, _ in ARM_PROFILE)
 
 
 @dataclass
@@ -408,12 +434,9 @@ class RigBuilder:
         self._apply_reference_local_axes()
         self._build_bones()
         self._build_source_maps()
-        self._build_weight_map()
         self.arm_profile_data = []
-        self.twist_to_main = {}
         self._prune_unused()
         self._build_arm_profile_data()
-        self._build_twist_to_main()
         self._set_display_connections()
 
     # ------------------------------------------------------------------
@@ -1258,16 +1281,18 @@ class RigBuilder:
             self._add(f"{prefix}腕", f"{prefix}肩C", tuple(x * S for x in arm), source=f"cf_j_arm00_{side}")
             arm_twist_axis = _normalize(_sub(elbow, arm))
             hand_twist_axis = _normalize(_sub(wrist, elbow))
-            self._add(f"{prefix}腕捩", f"{prefix}腕", tuple(x * S for x in _lerp(arm, elbow, 0.52)),
+            # Axial pivot positions follow the same reference as ARM_PROFILE.
+            # The append percentages below are rotation factors, not positions.
+            self._add(f"{prefix}腕捩", f"{prefix}腕", tuple(x * S for x in _lerp(arm, elbow, 0.60)),
                       fixed_axis=arm_twist_axis)
-            for i, (fraction, factor) in enumerate(((0.326, 0.25), (0.532, 0.50), (0.738, 0.75)), 1):
+            for i, (fraction, factor) in enumerate(((0.32, 0.25), (0.52, 0.50), (0.72, 0.75)), 1):
                 self._add(f"{prefix}腕捩{i}", f"{prefix}腕",
                           tuple(x * S for x in _lerp(arm, elbow, fraction)),
                           additional_rotate=(f"{prefix}腕捩", factor))
             self._add(f"{prefix}ひじ", f"{prefix}腕捩", tuple(x * S for x in elbow), source=f"cf_j_forearm01_{side}")
-            self._add(f"{prefix}手捩", f"{prefix}ひじ", tuple(x * S for x in _lerp(elbow, wrist, 0.50)),
+            self._add(f"{prefix}手捩", f"{prefix}ひじ", tuple(x * S for x in _lerp(elbow, wrist, 0.60)),
                       fixed_axis=hand_twist_axis)
-            for i, (fraction, factor) in enumerate(((0.328, 0.25), (0.537, 0.50), (0.745, 0.75)), 1):
+            for i, (fraction, factor) in enumerate(((0.3056, 0.25), (0.5104, 0.50), (0.7152, 0.75)), 1):
                 self._add(f"{prefix}手捩{i}", f"{prefix}ひじ",
                           tuple(x * S for x in _lerp(elbow, wrist, fraction)),
                           additional_rotate=(f"{prefix}手捩", factor))
@@ -1474,42 +1499,15 @@ class RigBuilder:
                 seen += 1
             self.weight_target[b.name] = target
 
-    def _build_weight_map(self):
-        """Move arm/forearm skin weights onto the standard twist helpers.
-
-        KKBP stores the arm skin on cf_s_arm01..03 / cf_s_forearm01..02.  MMD's
-        standard rig puts that weight on 腕捩1/2/3 and 手捩1/2/3, whose rotations
-        are partial copies (append rotation) of 腕捩 / 手捩.  The source rings
-        are remapped to those helpers here; final_vertex then replaces the arm
-        portion with the parameterised reference distribution and folds its
-        twist part onto 腕 / ひじ so the target's long sleeves follow the limb
-        instead of collapsing at the sleeve seam.
-        """
-        self.weight_map: dict[str, list[tuple[int, float]]] = {}
-
-        def add(src, targets):
-            if src not in self.by_name:
-                return
-            mapped = []
-            for name, factor in targets:
-                if name not in self.final_index:
-                    raise ValueError(f"missing twist helper bone: {name}")
-                mapped.append((self.final_index[name], factor))
-            total = sum(f for _, f in mapped)
-            self.weight_map[src] = [(i, f / total) for i, f in mapped]
-
+        # Collect each KKBP skin ring on one joint first. Splitting rings
+        # into helpers here would consume BDEF4 slots before we know the
+        # vertex's position and could discard shoulder or finger weights.
         for side, (prefix, _sign) in SIDES.items():
-            add(f"cf_s_arm01_{side}", [(f"{prefix}腕", 0.65), (f"{prefix}腕捩1", 0.35)])
-            add(f"cf_s_arm02_{side}", [(f"{prefix}腕", 0.35), (f"{prefix}腕捩2", 0.65)])
-            add(f"cf_s_arm03_{side}", [(f"{prefix}腕", 0.10), (f"{prefix}腕捩3", 0.90)])
-            add(f"cf_s_forearm01_{side}", [(f"{prefix}ひじ", 0.65), (f"{prefix}手捩1", 0.20),
-                                              (f"{prefix}手捩2", 0.15)])
-            add(f"cf_s_forearm02_{side}", [(f"{prefix}ひじ", 0.05), (f"{prefix}手捩2", 0.15),
-                                              (f"{prefix}手捩3", 0.80)])
-            # The KKBP wrist skin normally hangs off the forearm joint.  Moving
-            # it to the wrist bone makes it follow hand rotation like a normal
-            # MMD hand instead of leaving a seam at the cuff.
-            add(f"cf_s_wrist_{side}", [(f"{prefix}手首", 1.0)])
+            for ring in ("arm01", "arm02", "arm03"):
+                self.weight_target[f"cf_s_{ring}_{side}"] = self.final_index[prefix + "腕"]
+            for ring in ("forearm01", "forearm02"):
+                self.weight_target[f"cf_s_{ring}_{side}"] = self.final_index[prefix + "ひじ"]
+            self.weight_target[f"cf_s_wrist_{side}"] = self.final_index[prefix + "手首"]
 
     # ------------------------------------------------------------------
     # cleanup / bone display
@@ -1587,10 +1585,6 @@ class RigBuilder:
         self.final_index = {b.name: i for i, b in enumerate(new_bones)}
         self.source_to_final = {name: nearest_kept(i) for name, i in self.source_to_final.items()}
         self.weight_target = {name: nearest_kept(i) for name, i in self.weight_target.items()}
-        self.weight_map = {
-            name: [(nearest_kept(i), factor) for i, factor in targets]
-            for name, targets in self.weight_map.items()
-        }
 
     def _set_display_connections(self):
         """Copy the display/tail setup of the supplied standard PMX model.
@@ -1664,78 +1658,61 @@ class RigBuilder:
             wrist = self.bones[self.final_index[prefix + "手首"]].position
             self.arm_profile_data.append((prefix, chain, arm, elbow, wrist))
 
-    def _build_twist_to_main(self):
-        """Use main limb weights for the low-poly target sleeves.
-
-        The reference profile is retained for the elbow/hand transition, but
-        the target's long jacket tube collapses when the twist masters and
-        helpers drive it.  Folding that weight onto 腕 / ひじ keeps the sleeve
-        bending with the limb instead of twisting into itself.
-        """
-        self.twist_to_main = {}
-        for prefix in ("左", "右"):
-            arm = self.final_index.get(prefix + "腕")
-            elbow = self.final_index.get(prefix + "ひじ")
-            for suffix in ("腕捩", "腕捩1", "腕捩2", "腕捩3"):
-                idx = self.final_index.get(prefix + suffix)
-                if idx is not None and arm is not None:
-                    self.twist_to_main[idx] = arm
-            for suffix in ("手捩", "手捩1", "手捩2", "手捩3"):
-                idx = self.final_index.get(prefix + suffix)
-                if idx is not None and elbow is not None:
-                    self.twist_to_main[idx] = elbow
-
     @staticmethod
     def _arm_profile_at(t, prefix):
-        if t <= 1.0:
-            u = max(0.0, min(1.0, t)) * 6.0 - 0.5
-            i = max(0, min(4, int(u)))
-            f = max(0.0, min(1.0, u - i))
-            a, c = ARM_PROFILE_UPPER[i], ARM_PROFILE_UPPER[i + 1]
-        else:
-            u = max(0.0, min(1.0, t - 1.0)) * 6.0 - 0.5
-            i = max(0, min(4, int(u)))
-            f = max(0.0, min(1.0, u - i))
-            a, c = ARM_PROFILE_FORE[i], ARM_PROFILE_FORE[i + 1]
-        return {prefix + k: a.get(k, 0.0) * (1.0 - f) + c.get(k, 0.0) * f
-                for k in set(a) | set(c)}
+        i = min(max(bisect_right(ARM_STATIONS, t), 1), len(ARM_PROFILE) - 1)
+        t0, a = ARM_PROFILE[i - 1]
+        t1, b = ARM_PROFILE[i]
+        f = max(0.0, min(1.0, (t - t0) / (t1 - t0)))
+        return {prefix + k: a.get(k, 0.0) * (1.0 - f) + b.get(k, 0.0) * f
+                for k in a | b}
 
     @staticmethod
     def _project_segment(p, a, c):
-        v = (c[0] - a[0], c[1] - a[1], c[2] - a[2])
-        w = (p[0] - a[0], p[1] - a[1], p[2] - a[2])
-        length_sq = v[0] * v[0] + v[1] * v[1] + v[2] * v[2]
-        t = 0.0
-        if length_sq > 1e-12:
-            t = max(0.0, min(1.0, (w[0] * v[0] + w[1] * v[1] + w[2] * v[2]) / length_sq))
-        q = (a[0] + v[0] * t, a[1] + v[1] * t, a[2] + v[2] * t)
-        d = (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2
-        return t, d
+        v = _sub(c, a)
+        w = _sub(p, a)
+        length_sq = sum(x * x for x in v)
+        if length_sq <= 1e-12:
+            return 0.0, sum(x * x for x in w)
+        t = sum(x * y for x, y in zip(w, v)) / length_sq
+        # Pick the nearest finite segment but let the curve taper beyond
+        # the wrist, instead of giving the entire hand the last cuff weight.
+        bounded = max(0.0, min(1.0, t))
+        return t, sum((x - y * bounded) ** 2 for x, y in zip(w, v))
 
-    def _apply_arm_profile(self, co, top, wrist_source=None):
+    def _apply_arm_profile(self, co, top, wrist_source):
         for prefix, chain, arm, elbow, wrist in self.arm_profile_data:
             chain_total = sum(w for bi, w in top if bi in chain)
             if chain_total < 0.5:
                 continue
+            # Pure hand/finger bindings must stay on the hand even if a
+            # thumb or an accessory projects back over the forearm.
+            hand = self.final_index[prefix + "手首"]
+            if wrist_source[prefix] <= 0.01 and not any(
+                    bi in chain and bi != hand for bi, _ in top):
+                continue
             t1, d1 = self._project_segment(co, arm, elbow)
             t2, d2 = self._project_segment(co, elbow, wrist)
-            t = t1 if d1 <= d2 else 1.0 + t2
-            # Hand vertices are left on 手首.  KKBP's cf_s_wrist skin is the
-            # cuff/wrist band that belongs on the reference's last arm row,
-            # where the forearm twist, elbow, helper and hand share it.
-            if t >= 1.99 and not (wrist_source and wrist_source.get(prefix, 0.0) > 0.01):
-                continue
+            t = min(1.0, t1) if d1 <= d2 else 1.0 + max(0.0, t2)
+            # On the reference the back of the elbow (+Z) stays with the
+            # upper arm longer than the inside of the bend. Fade the offset
+            # out on both sides and bound it for loose sleeves.
+            distance = abs(t - 1.020)
+            if distance < .085:
+                depth = (co[2] - elbow[2]) / max(math.dist(elbow, wrist), 1e-6)
+                shift = max(-.018, min(.030, (.07 - depth) * .20))
+                t += shift * min(1.0, (.085 - distance) / .060)
             profile = self._arm_profile_at(t, prefix)
-            rebuilt = {bi: w for bi, w in top if bi not in chain}
-            for name, factor in profile.items():
-                if factor <= 1e-8:
-                    continue
-                idx = self.final_index.get(name)
-                if idx is not None:
-                    rebuilt[idx] = rebuilt.get(idx, 0.0) + chain_total * factor
-            items = sorted(rebuilt.items(), key=lambda kv: -kv[1])[:4]
-            total = sum(w for _, w in items)
-            top = [(bi, w / total) for bi, w in items]
+            # Reserve BDEF4 slots for all non-arm influences. Renormalize
+            # only the part of the arm profile that fits the remaining slots.
+            other = [(bi, w) for bi, w in top if bi not in chain]
+            arm_weights = [(self.final_index[name], f) for name, f in profile.items()
+                           if f * chain_total > 1e-5]
+            arm_weights.sort(key=lambda pair: -pair[1])
+            arm_weights = arm_weights[:4 - len(other)]
+            total = sum(f for _, f in arm_weights)
+            other.extend((bi, chain_total * f / total) for bi, f in arm_weights)
+            return sorted(other, key=lambda pair: -pair[1])
         return top
 
     # ------------------------------------------------------------------
@@ -1757,14 +1734,11 @@ class RigBuilder:
             name = self.source_bones[src_i].name
             if name in ("cf_s_wrist_L", "cf_s_wrist_R"):
                 wrist_source["左" if name.endswith("L") else "右"] += w
-            mapped = self.weight_map.get(name)
-            if mapped is None:
-                target = self.weight_target.get(name, self.final_index["全ての親"])
-                pairs[target] += w
-            else:
-                for target, factor in mapped:
-                    pairs[target] += w * factor
-        top = sorted(pairs.items(), key=lambda kv: -kv[1])[:4]
+            target = self.weight_target.get(name, self.final_index["全ての親"])
+            pairs[target] += w
+        # Each of the four source slots maps to exactly one target until
+        # the profile redistributes the arm portion.
+        top = sorted(pairs.items(), key=lambda kv: -kv[1])
         total = sum(w for _, w in top)
         if not top or total <= 1e-9:
             top = [(self.final_index["全ての親"], 1.0)]
@@ -1774,13 +1748,6 @@ class RigBuilder:
         total = sum(w for _, w in top)
         top = [(b, w / total) for b, w in top]
         top = self._apply_arm_profile(nv.co, top, wrist_source)
-        if self.twist_to_main:
-            folded = defaultdict(float)
-            for bi, w in top:
-                folded[self.twist_to_main.get(bi, bi)] += w
-            items = sorted(folded.items(), key=lambda kv: -kv[1])[:4]
-            total = sum(w for _, w in items)
-            top = [(bi, w / total) for bi, w in items]
         nv.bones = [top[0][0], 0, 0, 0]
         nv.weights = [1.0, 0.0, 0.0, 0.0]
         if len(top) == 1:

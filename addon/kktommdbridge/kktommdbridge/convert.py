@@ -589,6 +589,10 @@ class Converter:
         pmx.save(out_path, final)
         reloaded = pmx.load(out_path)
         report = validate(reloaded, self.destination)
+        empty_twists = [name for name, count in report["twist_weighted_vertices"].items()
+                        if count == 0]
+        if empty_twists:
+            self.warnings.append("以下手臂捩骨没有直接绑定的顶点：" + "、".join(empty_twists))
         report.update(rig.summary())
         report.update({
             "accessory_hair_bones": len(getattr(rig, "accessory_hair_names", ())),
@@ -1096,6 +1100,11 @@ def validate(model: pmx.Model, folder: Path):
             targets = [model.bones[x.target].name for x in b.ik_links]
             if "足" not in targets and "ひざ" not in " ".join(targets):
                 raise ValueError(f"{b.name} 没有腿部 IK 链")
+    # Count actual influences after PMX serialization. A complete skeleton
+    # alone cannot detect a regression that folds all twist weights away.
+    twist_counts = {side + joint + "捩" + suffix: 0
+                    for side in ("左", "右") for joint in ("腕", "手")
+                    for suffix in ("", "1", "2", "3")}
     for v in model.vertices:
         if not all(math.isfinite(x) for x in (*v.co, *v.normal, *v.uv)):
             raise ValueError("顶点含非有限数值")
@@ -1104,6 +1113,9 @@ def validate(model: pmx.Model, folder: Path):
             raise ValueError("顶点权重未归一化")
         if any(not (0 <= b < nb) for b, _ in pairs):
             raise ValueError("顶点权重引用了不存在的骨骼")
+        for b, weight in pairs:
+            if weight > 1e-5 and names[b] in twist_counts:
+                twist_counts[names[b]] += 1
     for m in model.materials:
         if m.face_count < 0 or m.face_count % 3:
             raise ValueError(f"材质 {m.name} 的面数不是 3 的倍数")
@@ -1133,5 +1145,6 @@ def validate(model: pmx.Model, folder: Path):
         "bones": nb,
         "ik_bones": sum(1 for b in model.bones if b.is_ik),
         "morphs_count": len(model.morphs),
+        "twist_weighted_vertices": twist_counts,
         "standard_bones_present": True,
     }

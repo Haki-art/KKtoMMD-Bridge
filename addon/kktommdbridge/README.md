@@ -20,6 +20,7 @@ KKBP Exporter 是 Koikatsu 的 BepInEx 插件，原作者为 MediaMoots。需要
 - 胸部骨骼单独保留：`左胸01/02/03`、`右胸01/02/03`，乳头端 `左胸先`/`右胸先`；`cf_s_bust*`/`cf_s_bnip*` 权重映射到对应骨骼，不再合并到 `上半身2`
 - 修正 `cf_m_hair_f_ryl_*` 前发材质：不再把带透明卡片的暗色 pre_light 贴图直接当作 MMD 贴图，改用源材质 diffuse 颜色，前发正常显示
 - 设置 T-pose 到 A-pose、IK、骨骼局部轴和旋转付与
+- 按肩、肘、腕的相对位置为手臂和衣袖分配左右 `腕捩`、`手捩` 及各自的 1–3 号辅助骨权重
 - 生成 29 个日文形态键，并处理口型牙齿
 - 默认保持源 PMX 的睁眼网格与法线；可选手动烘焙游戏默认眼形
 - 脸型/体型常驻自动匹配：`KK_EditBoneInfo` 骨骼休息矩阵 + `KK_FinalBoneInfo` 局部姿态缩放，使用 Armature 蒙皮逻辑烘焙（无需勾选）
@@ -33,7 +34,7 @@ KKBP Exporter 是 Koikatsu 的 BepInEx 插件，原作者为 MediaMoots。需要
 
 ## 安装
 
-1. Blender 3.6–5.3 统一使用当前 Release 的传统插件包：在 `编辑 → 偏好设置 → 插件 → 安装` 中选择 `KKtoMMD_Bridge-1.18.3.zip`。
+1. Blender 3.6–5.3 统一使用当前 Release 的传统插件包：在 `编辑 → 偏好设置 → 插件 → 安装` 中选择 `KKtoMMD_Bridge-1.18.4.zip`。
 2. 启用 **KKtoMMD Bridge**。
 3. 安装并启用 MMD Tools：
    - Blender 3.6 使用 MMD Tools 2.10.2（传统插件）。
@@ -48,6 +49,8 @@ KKBP Exporter 是 Koikatsu 的 BepInEx 插件，原作者为 MediaMoots。需要
 2. 选择 KKBP 导出的角色根目录（包含 `model.pmx` 和 `Outfit NN`）。
 3. 需要时调整服装编号、A-pose 角度、PMX 比例和输出目录。
 4. 点击转换。输出默认位于导出目录旁的 `KKtoMMD_Bridge_Output`。
+
+升级后请从原 KKBP 导出目录重新转换，已有 PMX 不会自动更新。可在输出的 `report.json` 里检查 `twist_weighted_vertices`，正常双臂模型的 16 项都应大于 0。
 
 ## 限制
 
