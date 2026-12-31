@@ -286,6 +286,26 @@ def _lerp(a, b, t):
     return (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t)
 
 
+def _toe_ik_position(thigh, knee, ankle, toe):
+    """Place the IK control on the ankle-to-toe ray, leaving the effector alone.
+
+    KK's toe joint sits above the sole. At that short radius a standard VMD
+    translation can take the control straight through the ankle. Project the
+    ray to the same ground plane used by 足IK親. Bound the reach by the
+    reference control/leg ratio for high heels and shallow rays. Never pull an
+    existing target closer or change the neutral direction of the foot.
+    """
+    drop = ankle[1] - toe[1]
+    reach = math.dist(ankle, toe)
+    if toe[1] <= 0 or drop <= 1e-8 or reach <= 1e-8:
+        return toe
+    leg = math.dist(thigh, knee) + math.dist(knee, ankle)
+    max_reach = min(leg * 0.23, reach * 2.0)
+    if max_reach <= reach:
+        return toe
+    return _lerp(ankle, toe, min(ankle[1] / drop, max_reach / reach))
+
+
 def _mat3_mul(a, b):
     return tuple(
         tuple(sum(a[row][k] * b[k][col] for k in range(3)) for col in range(3))
@@ -1340,7 +1360,10 @@ class RigBuilder:
             knee = self.pos(f"cf_j_leg01_{side}")
             ankle = self.pos(f"cf_j_leg03_{side}")
             toes = self.pos(f"cf_j_toes_{side}")
-            self._add(f"腰キャンセル{prefix}", "下半身", tuple(x * S for x in thigh))
+            # Cancel only the waist's local rotation. The leg still follows
+            # 下半身 and the translated hip joint, as in a semi-standard MMD rig.
+            self._add(f"腰キャンセル{prefix}", "下半身", tuple(x * S for x in thigh),
+                      additional_rotate=("腰", -1.0))
             self._add(f"{prefix}足", f"腰キャンセル{prefix}", tuple(x * S for x in thigh), source=f"cf_j_thigh00_{side}")
             self._add(f"{prefix}ひざ", f"{prefix}足", tuple(x * S for x in knee), source=f"cf_j_leg01_{side}")
             self._add(f"{prefix}足首", f"{prefix}ひざ", tuple(x * S for x in ankle), source=f"cf_j_leg03_{side}")
@@ -1349,8 +1372,10 @@ class RigBuilder:
             self._add(f"{prefix}足ＩＫ", f"{prefix}足IK親", tuple(x * S for x in ankle), is_ik=True,
                       ik_target=f"{prefix}足首", ik_loop=200, ik_angle=2.0,
                       ik_links=[(f"{prefix}ひざ", KNEE_MIN, KNEE_MAX), (f"{prefix}足", None, None)])
-            self._add(f"{prefix}つま先ＩＫ", f"{prefix}足ＩＫ", tuple(x * S for x in toes), is_ik=True,
-                      ik_target=f"{prefix}つま先", ik_loop=50, ik_angle=4.0,
+            toe_control = _toe_ik_position(thigh, knee, ankle, toes)
+            # Match the reference's three passes for the single-link toe IK.
+            self._add(f"{prefix}つま先ＩＫ", f"{prefix}足ＩＫ", _mul(toe_control, S), is_ik=True,
+                      ik_target=f"{prefix}つま先", ik_loop=3, ik_angle=4.0,
                       ik_links=[(f"{prefix}足首", None, None)])
 
         # Preserve skirt/accessory chains selected above.  Other cf_* skin,

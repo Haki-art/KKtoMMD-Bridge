@@ -8,6 +8,7 @@ import shutil
 import tempfile
 from collections import defaultdict
 from pathlib import Path
+from typing import NamedTuple
 
 from . import pmx
 from .rig import FINGER_BASE, RigBuilder, is_accessory_bone
@@ -26,6 +27,15 @@ NO_EDGE = ("eyeline", "mayuge", "noseline", "tooth", "tang", "hitomi",
 EYE_GROUPS = {"eye_face", "eye_nose", "eye_siroL", "eye_siroR", "eye_line_u", "eye_line_l"}
 MOUTH_GROUPS = {"kuti_face", "kuti_nose", "kuti_ha", "kuti_sita"}
 BROW_GROUPS = {"mayuge"}
+_CLOSING_EYES = {"まばたき": "左右", "笑い": "左右", "ぎゅっ": "左右",
+                 "ウィンク": "左", "ウィンク右": "右"}
+
+
+class _EyeClosure(NamedTuple):
+    vertices: set[int]
+    depth: float
+    squeeze_depth: float
+
 
 def _prune_hidden_body_arms(model: pmx.Model, rig: RigBuilder) -> int:
     """Delete the body arm faces hidden by a long jacket.
@@ -591,8 +601,9 @@ class Converter:
         pruned_body_faces = 0
         self._add_morphs(final, base, rig, final.vertices)
         final.bones = rig.bones
-        self._fix_eye_geometry(final, base)
+        eye_depths = self._fix_eye_geometry(final, base)
         self._apply_game_default_eyes(final)
+        self._add_eye_closure_depth(final, eye_depths)
         final.display = self._build_display(final)
         final.textures = store.files
         self.warnings.extend(store.warnings)
@@ -759,11 +770,9 @@ class Converter:
     def _apply_game_default_eyes(self, final):
         """Bake the game's neutral blink into the base and compensate morphs.
 
-        The base shift is applied only to vertices moved by ``まばたき`` and is
-        subtracted from every morph offset.  That preserves the absolute
-        target of all expressions (a fully closed まばたき stays fully closed,
-        a smile stays at its authored target) while the neutral face starts
-        with the same eyelid opening as the game.
+        Subtract the base shift on the lids controlled by each expression.
+        A wink leaves the other lid at its neutral opening, so overlapping
+        left and right wink tracks can close either eye independently.
         """
         blink = next((m for m in final.morphs if m.name == "まばたき"), None)
         fraction = self._default_eye_blink_fraction() if self.eye_default else 0.0
@@ -783,6 +792,19 @@ class Converter:
                 shift[off.index] = d
         if not shift:
             return
+        # Partition before moving the vertices. Both winks used to subtract
+        # the whole blink, reopening one lid when the two tracks overlapped.
+        eye_x = {b.name: b.position[0] for b in final.bones if b.name in ("左目", "右目")}
+        wink_shifts = {}
+        if len(eye_x) == 2 and eye_x["左目"] != eye_x["右目"]:
+            middle = (eye_x["左目"] + eye_x["右目"]) * 0.5
+            for name, sides in _CLOSING_EYES.items():
+                if len(sides) == 1:
+                    direction = eye_x[sides + "目"] - middle
+                    wink_shifts[name] = {
+                        i: delta for i, delta in shift.items()
+                        if (final.vertices[i].co[0] - middle) * direction > 0
+                    }
         for index, d in shift.items():
             p = final.vertices[index].co
             final.vertices[index].co = _vec_add(tuple(p), d)
@@ -790,17 +812,15 @@ class Converter:
         for mo in final.morphs:
             changed = False
             offsets = {off.index: tuple(off.offset) for off in mo.offsets}
-            # Every eye expression must keep its absolute target.  Even an
-            # eye vertex that an eye morph did not previously touch has to
-            # receive the inverse default offset, otherwise the 19% blink
-            # leaks into that expression and can over-close it.  Mouth/brow
-            # morphs are left alone: they must not move the eyes.
-            indices = set(offsets) | (set(shift) if mo.category == 2 else set())
+            # Compensate all affected vertices of an eye expression, even
+            # those without an explicit offset in the original morph.
+            compensation = wink_shifts.get(mo.name, shift)
+            indices = set(offsets) | (set(compensation) if mo.category == 2 else set())
             kept = []
             for index in sorted(indices):
                 d = offsets.get(index, (0.0, 0.0, 0.0))
-                if index in shift and (mo.category == 2 or index in offsets):
-                    d = _vec_sub(d, shift[index])
+                if index in compensation:
+                    d = _vec_sub(d, compensation[index])
                     changed = True
                 if max(abs(x) for x in d) >= 1e-7:
                     kept.append(pmx.VertexMorphOffset(index, d))
@@ -813,7 +833,7 @@ class Converter:
             "compensated_morphs": compensated_morphs,
         })
 
-    def _fix_eye_geometry(self, final, base):
+    def _fix_eye_geometry(self, final, base) -> dict[str, _EyeClosure]:
         """Use the eyeball centre as pivot but leave the white on the head.
 
         KKBP's hitomi material is the iris/pupil overlay; the eye white is a
@@ -821,8 +841,10 @@ class Converter:
         otherwise a large gaze turns the whole eyeball and the eyelids expose
         the white's cut edge.  The white stays weighted to 頭; only the fitted
         eyeball centre is used as the 左目/右目 pivot so the iris rotates in
-        place without moving the white.
+        place without moving the white. Return per-eye closing offsets for
+        use after the optional neutral blink has been baked.
         """
+        closing_depths = {}
         white: set[int] = set()
         hitomi: set[int] = set()
         cursor = 0
@@ -837,10 +859,10 @@ class Converter:
                     hitomi.update(f)
             cursor += n
         if not white or not hitomi:
-            return
+            return closing_depths
         bones = {b.name: i for i, b in enumerate(final.bones)}
         if "左目" not in bones or "右目" not in bones:
-            return
+            return closing_depths
         head_bone = bones.get("頭")
         left_sign = 1.0 if final.bones[bones["左目"]].position[0] >= 0 else -1.0
         for side, bone_name in (("左", "左目"), ("右", "右目")):
@@ -860,7 +882,8 @@ class Converter:
             # Clamp only the inside vertices to the white surface; the pupil
             # centre (already outside the sphere) keeps its original rest
             # position and the iris rotates around the fitted eyeball centre.
-            margin = 0.006
+            margin = 0.006 * self.scale / 12.5
+            max_lift = 0.0
             for i in hids:
                 v = final.vertices[i]
                 dx = v.co[0] - center[0]
@@ -868,6 +891,7 @@ class Converter:
                 dz = v.co[2] - center[2]
                 dist = math.sqrt(dx * dx + dy * dy + dz * dz)
                 if 1e-9 < dist < radius + margin:
+                    max_lift = max(max_lift, radius + margin - dist)
                     scale = (radius + margin) / dist
                     v.co = (center[0] + dx * scale, center[1] + dy * scale,
                             center[2] + dz * scale)
@@ -892,6 +916,18 @@ class Converter:
                         v.weights += [0.0] * (4 - len(v.weights))
                     v.sdef = None
             final.bones[eye_bone].position = center
+            # A rigid retreat in PMX +Z leaves UVs and gaze pivots intact.
+            # Reserve a quarter-width for oblique gaze on shallow caps and
+            # cover the radial lift on deeply embedded ones. Squeezing the
+            # lids can expose the full rim, so allow the whole cap depth.
+            iris = [final.vertices[i].co for i in hids]
+            width = max(p[0] for p in iris) - min(p[0] for p in iris)
+            span = max(p[2] for p in iris) - min(p[2] for p in iris)
+            depth = max(width * 0.25, span * 0.75, max_lift * 1.25) + margin
+            squeeze_depth = max(depth, span + margin)
+            # Keep the two layers together through partial blinks. Even a
+            # small difference can hide the iris behind a shallow sclera.
+            closing_depths[side] = _EyeClosure(set(whites).union(hids), depth, squeeze_depth)
             self.eye_fix_report[bone_name] = {
                 "white_center": [round(float(x), 6) for x in center],
                 "white_radius": round(float(radius), 6),
@@ -900,7 +936,27 @@ class Converter:
                 "eye_white_follows_eye": False,
                 "eye_white_bone": "頭",
                 "iris_surface_clamped": True,
+                "closing_depth": round(depth, 6),
+                "squeeze_depth": round(squeeze_depth, 6),
             }
+        return closing_depths
+
+    @staticmethod
+    def _add_eye_closure_depth(final, closing_depths: dict[str, _EyeClosure]):
+        """Bake occlusion into direct PMX vertex keys, never into neutral gaze."""
+        for morph in final.morphs:
+            if morph.type != 1 or morph.name not in _CLOSING_EYES:
+                continue
+            offsets = {o.index: o.offset for o in morph.offsets}
+            for side in _CLOSING_EYES[morph.name]:
+                eye = closing_depths.get(side)
+                if eye is None:
+                    continue
+                depth = eye.squeeze_depth if morph.name == "ぎゅっ" else eye.depth
+                for i in eye.vertices:
+                    x, y, z = offsets.get(i, (0.0, 0.0, 0.0))
+                    offsets[i] = (x, y, z + depth)
+            morph.offsets = [pmx.VertexMorphOffset(i, d) for i, d in sorted(offsets.items())]
 
     @staticmethod
     def _add_morphs(final, base, rig, final_vertices):
