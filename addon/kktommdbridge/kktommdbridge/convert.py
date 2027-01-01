@@ -1138,7 +1138,7 @@ def validate(model: pmx.Model, folder: Path):
     if len(set(names)) != nb:
         dup = sorted({x for x in names if names.count(x) > 1})
         raise ValueError("PMX 存在重名骨骼: " + ", ".join(dup[:10]))
-    # Hair, skirt and slot-attached cf_acs_ bones keep their KKBP names.
+    # Hair, skirt, slot-attached ribbons and live clothing roots keep their names.
     # Internal skin/bust/face helpers must still be folded onto the rig.
     leftovers = [n for i, n in enumerate(names)
                  if n.startswith(("cf_", "p_cf_", "ct_"))

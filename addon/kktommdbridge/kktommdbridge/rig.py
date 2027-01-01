@@ -50,19 +50,26 @@ DIGIT = "０１２３"
 SIDES = {"L": ("左", -1.0), "R": ("右", 1.0)}
 
 ACCESSORY_ROOT_PREFIXES = ("acs_", "N_move", "N_chouisei", "ca_slot")
+# KKBP appends a numeric instance ID to repeated object names. Only these
+# garment transforms are safe to omit as a group. Unknown joints stay intact.
+_CLOTHING_ROOT = re.compile(r"cf_o_root(?: [0-9]+)?")
+_CLOTHING_OBJECT = re.compile(
+    r"(?:bodytights|clothes_[0-9]+|n_(?:top|bot)_[a-z]|"
+    r"o_(?:bra|inner|body_[a-z0-9_]+_(?:top|bot))_[a-z])(?: [0-9]+)?"
+)
 
 
 def is_accessory_bone(bones: list[pmx.Bone], index: int) -> bool:
     """Recognize KKBP attachments in either the source or the saved PMX.
 
     Ribbon joints such as cf_acs_10_ribon_00 can sit several hair joints
-    below a slot and have no direct weights. Only accept the cf_acs_ prefix
-    when an actual accessory root occurs in the parent chain.
+    below a slot and have no direct weights. Garment object roots can also
+    hold live joints. Both require an actual accessory ancestor.
     """
     bone = bones[index]
     if bone.name.startswith(ACCESSORY_ROOT_PREFIXES + ("a_n_",)):
         return True
-    if not bone.name.startswith("cf_acs_"):
+    if not bone.name.startswith("cf_acs_") and not _CLOTHING_ROOT.fullmatch(bone.name):
         return False
     seen = {index}
     parent = bone.parent
@@ -530,6 +537,42 @@ class RigBuilder:
         self.accessory_hair_bones = bones
         self.accessory_hair_names = {self.source_bones[i].name for i in bones}
 
+    def _slot_clothing_branches(self, weighted: set[str], hair: set[int]) -> tuple[set[int], bool]:
+        """Distinguish inert garment objects from live slot hierarchies.
+
+        Some slots contain a copy of the clothing object tree. Only omit a
+        whole, known, unweighted tree before building indices and bone tails.
+        An unweighted parent or tip in a live chain must still be preserved.
+        """
+        bones = self.source_bones
+        roots = [i for i, b in enumerate(bones)
+                 if _CLOTHING_ROOT.fullmatch(b.name) and is_accessory_bone(bones, i)]
+        if not roots:
+            return set(), False
+
+        protected = hair.copy()
+        for model in self.models:
+            for i, b in enumerate(model.bones):
+                if b.is_ik:
+                    protected.update((i, b.ik_target))
+                    protected.update(link.target for link in b.ik_links)
+                if b.additional_transform is not None:
+                    protected.update((i, b.additional_transform[0]))
+                if b.external_key is not None:
+                    protected.add(i)
+
+        skipped = set()
+        live = False
+        for root in roots:
+            branch = self._descendants(root)
+            if (branch.isdisjoint(protected)
+                    and all(bones[j].name not in weighted for j in branch)
+                    and all(_CLOTHING_OBJECT.fullmatch(bones[j].name) for j in branch if j != root)):
+                skipped.update(branch)
+            else:
+                live = True
+        return skipped, live
+
     def _find_preserved_extra_bones(self):
         """Collect skirt and accessory chains for the final PMX skeleton.
 
@@ -549,6 +592,7 @@ class RigBuilder:
             if re.search(r"hair|髪", bone.name, re.I):
                 selected.add(i)
 
+        self.skipped_clothing_objects = []
         if self.preserve_extras:
             weighted = set()
             for model in self.models:
@@ -556,9 +600,10 @@ class RigBuilder:
                     for bi, _w in v.normalized():
                         weighted.add(self.source_bones[bi].name)
 
+            skipped, live_clothing = self._slot_clothing_branches(weighted, selected)
             has_skirt = any(name.startswith("cf_j_sk_") for name in weighted)
             has_accessory = (
-                bool(getattr(self, "accessory_hair_roots", ()))
+                live_clothing or bool(getattr(self, "accessory_hair_roots", ()))
                 or any(is_accessory_bone(self.source_bones, self.by_name[name])
                        for name in weighted)
             )
@@ -581,6 +626,8 @@ class RigBuilder:
                 # N_move/ca_slot parents.
                 for i in list(accessory_roots):
                     selected |= self._descendants(i)
+                selected.difference_update(skipped)
+                self.skipped_clothing_objects = [self.source_bones[i].name for i in sorted(skipped)]
 
         # Keep the non-cf_ anchor/slot ancestors that connect an accessory to
         # the body (a_n_headside, ca_slot, N_chouisei, N_move, ...).  Stop at
@@ -1652,6 +1699,23 @@ class RigBuilder:
             if b.parent >= 0:
                 children[b.parent].append(i)
 
+        # A removed object may have defined its parent's local Y axis. Keep
+        # that direction as a bounded PMX offset if it was the first viable
+        # child. A surviving child earlier in source order still takes priority.
+        omitted_tips = {}
+        for name in self.skipped_clothing_objects:
+            source_idx = self.by_name[name]
+            parent = self.source_bones[source_idx].parent
+            if not 0 <= parent < len(self.source_bones):
+                continue
+            carrier = self.source_bones[parent].name
+            if carrier not in self.extra_selected_names:
+                continue
+            offset = _mul(_sub(self.pos(name), self.pos(carrier)), self.scale)
+            length = math.hypot(*offset)
+            if length > 1e-5:
+                omitted_tips.setdefault(carrier, (source_idx, _mul(offset, min(1., 1.5 / length))))
+
         display_scale = (self.pos("cf_j_head")[1] * self.scale) / REFERENCE_HEAD_Y
 
         def can_point_to(idx: int, target: int) -> bool:
@@ -1682,6 +1746,11 @@ class RigBuilder:
 
             # Local fallback for bones absent from the reference (あご/舌).
             nonzero_children = [c for c in children.get(idx, []) if can_point_to(idx, c)]
+            if b.name in omitted_tips:
+                source_idx, offset = omitted_tips[b.name]
+                if not nonzero_children or source_idx < self.by_name.get(self.bones[nonzero_children[0]].name, -1):
+                    b.display_connection = offset
+                    continue
             if nonzero_children:
                 b.display_connection = nonzero_children[0]
                 continue
@@ -1826,6 +1895,7 @@ class RigBuilder:
             "final_bones": len(self.bones),
             "weighted_source_bones": len(self.weighted_source),
             "preserve_extras": self.preserve_extras,
+            "skipped_clothing_objects": self.skipped_clothing_objects,
             "preserved_extra_bones": len(self.extra_selected_names),
             "preserved_skirt_bones": sum(1 for n in self.extra_selected_names
                                           if n.startswith("cf_j_sk_")),
